@@ -1,0 +1,27 @@
+using HarmonyLib;
+using UIComponents.Screens;
+
+namespace Scarf
+{
+    [HarmonyPatch(typeof(SettingsBase), nameof(SettingsBase.Initialize))]
+    internal static class InitializePatch
+    {
+        private static void Prefix(SettingsBase __instance) => ModsMenu.BeforeInitialize(__instance);
+        private static void Postfix(SettingsBase __instance) => ModsMenu.AfterInitialize(__instance);
+    }
+
+    // The game highlights the row under the mouse when the pointer enters it. Scarf's lists scroll, which moves rows
+    // under a resting pointer: only a pointer that actually moved may change the highlight there.
+    [HarmonyPatch(typeof(UIComponents.Layout.Components.Lists.UiList), nameof(UIComponents.Layout.Components.Lists.UiList.OnMouseOverChild))]
+    internal static class MouseOverPatch
+    {
+        private static bool Prefix(UIComponents.Layout.Components.Lists.UiList __instance) => !ModsMenu.IgnoreHover(__instance);
+    }
+
+    [HarmonyPatch(typeof(SettingsBase), nameof(SettingsBase.HandleInput))]
+    internal static class HandleInputPatch
+    {
+        // false = Scarf took the input (Back inside a mod's page, a key being bound).
+        private static bool Prefix(SettingsBase __instance, UiPlayerInput input) => !ModsMenu.OnInput(__instance, input);
+    }
+}

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Not shipped. Uses Unmasked's page with no input and reports what happened; `make probe-install`. -->
+  <PropertyGroup>
+    <AssemblyName>UnmaskedProbe</AssemblyName>
+    <RootNamespace>UnmaskedProbe</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.*" IncludeAssets="compile" PrivateAssets="all" />
+    <ProjectReference Include="../../../picnic/src/Picnic/Picnic.csproj" Private="false" />
+    <ProjectReference Include="../../../scarf/src/Scarf/Scarf.csproj" Private="false" />
+    <ProjectReference Include="../../src/Unmasked/Unmasked.csproj" Private="false" />
+    <Compile Include="../../../scarf/tests/Probe/Runner.cs" Link="Runner.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('$(InteropDir)')">
+    <Reference Include="$(InteropDir)/*.dll" Private="false" />
+  </ItemGroup>
+</Project>

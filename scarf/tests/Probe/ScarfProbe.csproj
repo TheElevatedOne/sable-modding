@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Not shipped. Opens the game's settings screen with no input and reports what Scarf did; `make probe-install`. -->
+  <PropertyGroup>
+    <AssemblyName>ScarfProbe</AssemblyName>
+    <RootNamespace>ScarfProbe</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.*" IncludeAssets="compile" PrivateAssets="all" />
+    <ProjectReference Include="../../../picnic/src/Picnic/Picnic.csproj" Private="false" />
+    <ProjectReference Include="../../src/Scarf/Scarf.csproj" Private="false" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('$(InteropDir)')">
+    <Reference Include="$(InteropDir)/*.dll" Private="false" />
+  </ItemGroup>
+</Project>

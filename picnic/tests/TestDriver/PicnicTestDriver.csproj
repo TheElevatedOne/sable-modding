@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Not shipped. Installed next to Picnic by `make test-install`. -->
+  <PropertyGroup>
+    <AssemblyName>PicnicTestDriver</AssemblyName>
+    <RootNamespace>PicnicTestDriver</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.*" IncludeAssets="compile" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Picnic/Picnic.csproj" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('$(InteropDir)')">
+    <Reference Include="$(InteropDir)/*.dll" Private="false" />
+  </ItemGroup>
+
+</Project>
