@@ -33,6 +33,16 @@ namespace ScarfProbe
             Log(Folder + " started");
         }
 
+        // Puts the steps that plan adds right after the current one.
+        protected void Insert(Action plan)
+        {
+            var rest = steps.ToArray();
+            steps.Clear();
+            if (rest.Length > 0) steps.Enqueue(rest[0]);
+            plan();
+            for (int i = 1; i < rest.Length; i++) steps.Enqueue(rest[i]);
+        }
+
         internal void Update()
         {
             if (finished) { Quit(); return; }
@@ -60,7 +70,7 @@ namespace ScarfProbe
             catch (Exception e) { Check(name, false, e.ToString()); done = true; }
             if (!done)
             {
-                if (Time.realtimeSinceStartup - stepStarted < 30f) return;
+                if (Time.realtimeSinceStartup - stepStarted < 30f || name == "manual") return;
                 Check(name, false, "timed out");
             }
             steps.Dequeue();

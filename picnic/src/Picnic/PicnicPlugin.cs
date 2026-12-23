@@ -19,12 +19,10 @@ namespace Picnic
         {
             Instance = this;
             PicnicLog.Init(Log);
+            Harmony = new Harmony(Guid);    // hooks are installed by the parts that need them, when they are first used
             if (Config.Bind("Safety", "BlockSteamAchievements", false,
                     "Stop all achievements and stats from reaching Steam (for cheating or testing without touching your account).").Value)
                 Achievements.BlockSteam = true;
-            Harmony = new Harmony(Guid);
-            try { Control.Install(Harmony); } catch (System.Exception e) { Log.LogError("Control input hook failed: " + e.Message); }
-            Harmony.PatchAll(typeof(PicnicPlugin).Assembly);
             AddComponent<PicnicDriver>();
             int auto = Config.Bind("Debug", "AutoContinueSlot", -2,
                 "Load a save from the title screen by itself, without input (testing). -2 = off, -1 = most recent slot, 0-2 = that slot.").Value;

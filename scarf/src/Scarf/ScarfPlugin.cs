@@ -17,10 +17,15 @@ namespace Scarf
 
         // What the menus are showing right now (for test tools).
         public static string DebugState() => ModsMenu.DebugState();
+        public static string DebugTyped() => ModsMenu.DebugTyped();
+        public static string DebugWrongBars() => ModsMenu.DebugWrongBars();
+        public static string DebugRow() => ModsMenu.DebugRow(out _);
+        public static UnityEngine.Transform DebugRowObject() { ModsMenu.DebugRow(out var row); return row; }
 
         public override void Load()
         {
             Logger = Log;
+            Converters.Add();
             new HarmonyLib.Harmony(Guid).PatchAll(typeof(ScarfPlugin).Assembly);
             AddComponent<ScarfDriver>();
             Log.LogInfo($"{Name} {Version} loaded");

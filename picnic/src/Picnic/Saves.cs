@@ -64,7 +64,7 @@ namespace Picnic
             return true;
         }
 
-        // UNTESTED. From the title screen: loads a used slot, the way the title screen's load menu does (LoadExistingFile
+        // From the title screen: loads a used slot, the way the title screen's load menu does (LoadExistingFile
         // message). Returns false when not on the title screen.
         public static bool Load(int slot)
         {

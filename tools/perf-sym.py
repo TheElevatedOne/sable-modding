@@ -32,7 +32,7 @@ def name(ip, dso, sym):
 out = subprocess.run(["perf", "script", "-i", data, "-F", "tid,comm,ip,sym,dso"], capture_output=True, text=True).stdout
 per = collections.defaultdict(collections.Counter); comms = {}
 for line in out.splitlines():
-    mm = re.match(r"^\s*(.+?)\s+(\d+)\s+([0-9a-f]+)\s*(.*)$", line)
+    mm = re.match(r"^\s*(.+?)\s+(\d{4,})\s+([0-9a-f]{6,})\s*(.*)$", line)  # thread names contain numbers, too
     if not mm: continue
     comm, tid, ip, rest = mm.group(1), int(mm.group(2)), int(mm.group(3), 16), mm.group(4)
     dm = re.search(r"\(([^)]*)\)\s*$", rest)

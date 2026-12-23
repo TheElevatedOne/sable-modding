@@ -104,40 +104,30 @@ namespace Picnic
         // GateOpeningLogic listener). Only the gate flag is set, no story progress.
         public static bool OpenStartGate() => Game.InGameplay && Stats.SetBool("GuardianGateOpen", true);
 
-        // Unlocks the start area's gate, the bike, and gliding (matched by name against the game's
-        // CharacterCapabilities enum, because the exact member name was not confirmed). Logs what it did.
+        // Opens the start area's gate and unlocks the bike and gliding.
         public static void UnlockExploration()
         {
             bool gate = OpenStartGate(), bike = UnlockBike();
             PicnicLog.Info($"UnlockExploration: gate={gate} bike={bike}");
-            var caps = typeof(CharacterCapabilities);
-            foreach (var n in new[] { "Glide", "Gliding", "Glider" })
-            {
-                if (Array.IndexOf(Enum.GetNames(caps), n) < 0) continue;
-                var v = (CharacterCapabilities)Enum.Parse(caps, n);
-                Player.Grant(v);
-                PicnicLog.Info($"UnlockExploration: granted {n}");
-                return;
-            }
-            PicnicLog.Info("UnlockExploration: no glide capability name matched; members: " + string.Join(", ", Enum.GetNames(caps)));
+            Player.Grant(CharacterCapabilities.Glide);
         }
 
         public static bool UnlockAllAbilities() => RunDebug(DebugCommands.UnlockAllCharacterAbilities);
         public static bool UnlockAllMapIcons() => RunDebug(DebugCommands.UnlockAllMapIcons);
 
-        public static bool InfiniteStamina
-        {
-            get => infiniteStamina;
-            set
-            {
-                if (!Player.Exists || value == infiniteStamina) { infiniteStamina = value && Player.Exists; return; }
-                if (value) { savedSprintRate = Player.SprintStaminaRate; Player.SprintStaminaRate = 0f; }
-                else Player.SprintStaminaRate = savedSprintRate;
-                infiniteStamina = value;
-            }
-        }
+        // Sprinting costs nothing. Can be set at any time and stays on when a save is loaded.
+        public static bool InfiniteStamina { get => infiniteStamina; set { infiniteStamina = value; TickStamina(); } }
         private static bool infiniteStamina;
+        private static System.IntPtr tireless;              // the character it is applied to
         private static float savedSprintRate;
+
+        private static void TickStamina()
+        {
+            var c = Player.Character;
+            if (c == null || InfiniteStamina == (c.Pointer == tireless)) return;
+            if (InfiniteStamina) { savedSprintRate = c.SprintStaminaRate; c.SprintStaminaRate = 0f; tireless = c.Pointer; }
+            else { c.SprintStaminaRate = savedSprintRate; tireless = System.IntPtr.Zero; }
+        }
 
         // ---- movement
 
@@ -180,6 +170,7 @@ namespace Picnic
         internal static void Tick()
         {
             TickTravel();
+            TickStamina();
             TickTuning();
             WorldEvents.Tick();
         }

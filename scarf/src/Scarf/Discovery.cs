@@ -20,12 +20,18 @@ namespace Scarf
                 var page = ModSettings.For(info.Metadata.GUID, info.Metadata.Name);
                 if (page.Config == null) page.Config = plugin.Config;
             }
-            return ModSettings.Pages.Values.Where(p => !p.Hidden && Rows(p).Count > 0)
+            return ModSettings.Pages.Values.Where(p => !p.Hidden && Sections(p).Count > 0)
                 .OrderBy(p => p.Title, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
-        // The page's rows in display order: section by section, each led by a header.
-        internal static List<Row> Rows(ModPage page)
+        internal sealed class Group
+        {
+            public string Name;
+            public List<Row> Rows;
+        }
+
+        // The page's rows, section by section: a mod's own rows first, then its config entries.
+        internal static List<Group> Sections(ModPage page)
         {
             var rows = new List<Row>(page.Custom);
             if (page.Config != null)
@@ -36,13 +42,7 @@ namespace Scarf
                     try { rows.Add(FromEntry(page, entry)); }
                     catch (Exception e) { ScarfPlugin.Logger.LogWarning($"{page.Title}: can't show {def.Section}.{def.Key}: {e.Message}"); }
                 }
-            var result = new List<Row>();
-            foreach (var section in rows.Select(r => r.Section).Distinct().ToList())
-            {
-                if (!string.IsNullOrEmpty(section)) result.Add(new Row { Kind = RowKind.Header, Section = section, Label = Words(section) });
-                result.AddRange(rows.Where(r => r.Section == section));
-            }
-            return result;
+            return rows.GroupBy(r => r.Section ?? "").Select(g => new Group { Name = g.Key, Rows = g.ToList() }).ToList();
         }
 
         private static Row FromEntry(ModPage page, ConfigEntryBase entry)
@@ -53,9 +53,11 @@ namespace Scarf
                 Section = entry.Definition.Section,
                 Label = page.Names.TryGetValue(entry, out var name) ? name : Words(entry.Definition.Key),
                 Description = (entry.Description?.Description ?? "").Trim(),
+                Entry = entry,
             };
             string def = Describe(entry.DefaultValue);
             if (def.Length > 0) row.Description += (row.Description.Length > 0 ? "\n" : "") + "Default: " + def;
+            if (page.RestartEntries.Contains(entry)) row.Description += (def.Length > 0 ? ". " : "\n") + "Takes effect after a restart";
             var accepted = entry.Description?.AcceptableValues;
 
             if (type == typeof(bool))
@@ -106,11 +108,18 @@ namespace Scarf
                     if (type.Name.StartsWith("U") || type == typeof(byte)) { row.HasMin = true; row.Min = 0f; }
                 }
             }
+            else if (type == typeof(Color))
+            {
+                row.Kind = RowKind.Color;
+                row.GetColor = () => (Color)entry.BoxedValue;
+                row.SetColor = c => entry.BoxedValue = c;
+            }
             else
             {
-                row.Kind = RowKind.Info;
-                row.Text = () => Describe(entry.BoxedValue);
-                row.Description += (row.Description.Length > 0 ? "\n" : "") + "Can only be changed in the mod's config file.";
+                // Everything else is edited the way it is written in the config file.
+                row.Kind = RowKind.Text;
+                row.GetText = () => type == typeof(string) ? (string)entry.BoxedValue : entry.GetSerializedValue();
+                row.SetText = s => { if (type == typeof(string)) entry.BoxedValue = s; else entry.SetSerializedValue(s); };
             }
             return row;
         }
@@ -135,6 +144,7 @@ namespace Scarf
             bool b => b ? "On" : "Off",
             float f => f.ToString("0.###"),
             double d => d.ToString("0.###"),
+            Color c => Converters.Hex(c),
             _ => v.ToString(),
         };
 

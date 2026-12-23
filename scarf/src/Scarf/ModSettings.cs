@@ -53,12 +53,15 @@ namespace Scarf
         public string Summary { get; set; } = "";
         // Keeps the mod out of the menu.
         public bool Hidden { get; set; }
+        // A page with many rows shows its sections as pages of their own. True = everything on one page.
+        public bool OnePage { get; set; }
 
         internal ConfigFile Config;
         internal readonly List<Row> Custom = new List<Row>();
         internal readonly HashSet<ConfigEntryBase> HiddenEntries = new HashSet<ConfigEntryBase>();
         internal readonly Dictionary<ConfigEntryBase, string> Names = new Dictionary<ConfigEntryBase, string>();
         internal readonly Dictionary<ConfigEntryBase, (float min, float max, float step)> Ranges = new Dictionary<ConfigEntryBase, (float, float, float)>();
+        internal readonly HashSet<ConfigEntryBase> RestartEntries = new HashSet<ConfigEntryBase>();
         internal int Version;
 
         // ---- config entries
@@ -67,6 +70,9 @@ namespace Scarf
         public ModPage Name(ConfigEntryBase entry, string label) { Names[entry] = label; Version++; return this; }
         // Shows a numeric entry as a slider from min to max. step 0 = whole numbers for integers, 1/100 of the range otherwise.
         public ModPage Range(ConfigEntryBase entry, float min, float max, float step = 0f) { Ranges[entry] = (min, max, step); Version++; return this; }
+
+        // Notes that a change only counts after the game was restarted.
+        public ModPage NeedsRestart(ConfigEntryBase entry) { RestartEntries.Add(entry); Version++; return this; }
 
         // ---- rows that aren't config entries (not saved by Scarf)
 
@@ -92,6 +98,14 @@ namespace Scarf
 
         public ModPage Key(string section, string label, string description, Func<KeyCode> get, Action<KeyCode> set) =>
             Add(new Row { Kind = RowKind.Key, Section = section, Label = label, Description = description, GetKey = get, SetKey = set });
+
+        // A text, typed on the keyboard after pressing the row.
+        public ModPage Text(string section, string label, string description, Func<string> get, Action<string> set) =>
+            Add(new Row { Kind = RowKind.Text, Section = section, Label = label, Description = description, GetText = get, SetText = set });
+
+        // A colour, mixed with sliders or typed as a code.
+        public ModPage Color(string section, string label, string description, Func<Color> get, Action<Color> set) =>
+            Add(new Row { Kind = RowKind.Color, Section = section, Label = label, Description = description, GetColor = get, SetColor = set });
 
         // Builds the page again, e.g. after the options of a Choice changed. The highlighted row stays where it is.
         public void Refresh() => Version++;

@@ -43,7 +43,7 @@ namespace Picnic
             Current = s;
             LastMessage = msg;
             stepStart = Time.realtimeSinceStartup;
-            PicnicLog.Info($"TitleFlow: {s} ({msg})");
+            PicnicLog.Info($"TitleFlow: {s} at {stepStart:0.0} s ({msg})");
             Safe.Invoke(StepChanged, s, "TitleFlow.StepChanged");
         }
 

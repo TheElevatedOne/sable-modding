@@ -12,6 +12,7 @@ namespace ScarfProbe
     // Not shipped (make probe-install). Mode = the extension of a file BepInEx/config/scarfprobe.<mode>.
     [BepInPlugin("com.elevated.scarf.probe", "ScarfProbe", "0.1.0")]
     [BepInDependency(PicnicPlugin.Guid)]
+    [BepInDependency(Scarf.ScarfPlugin.Guid)]
     public sealed class ProbePlugin : BasePlugin
     {
         internal static ProbePlugin Instance;
@@ -25,6 +26,11 @@ namespace ScarfProbe
         internal BepInEx.Configuration.ConfigEntry<int> Free;
         internal BepInEx.Configuration.ConfigEntry<string> Pick;
         internal BepInEx.Configuration.ConfigEntry<UnityEngine.KeyCode> Hotkey;
+        internal BepInEx.Configuration.ConfigEntry<string> Text;
+        internal BepInEx.Configuration.ConfigEntry<UnityEngine.Color> Paint;
+        internal BepInEx.Configuration.ConfigEntry<UnityEngine.Vector2> Pair;
+        internal static readonly System.Collections.Generic.Dictionary<string, int> Sounds = new System.Collections.Generic.Dictionary<string, int>();
+        private static void CountSound(UiSfx action) { Sounds.TryGetValue(action.ToString(), out int n); Sounds[action.ToString()] = n + 1; }
 
         public override void Load()
         {
@@ -37,7 +43,9 @@ namespace ScarfProbe
             Ranged = Config.Bind("Numbers", "RangedInt", 4, new BepInEx.Configuration.ConfigDescription("A whole number from 0 to 10.", new BepInEx.Configuration.AcceptableValueRange<int>(0, 10)));
             Fraction = Config.Bind("Numbers", "Fraction", 0.5f, new BepInEx.Configuration.ConfigDescription("A number from 0 to 2, with a long description that has to wrap over more than one line so the space under the list can be checked.", new BepInEx.Configuration.AcceptableValueRange<float>(0f, 2f)));
             Free = Config.Bind("Numbers", "FreeInt", 72, "A whole number without limits.");
-            Config.Bind("Other", "SomeText", "hello", "Text can't be edited in the menu.");
+            Text = Config.Bind("Other", "SomeText", "hello", "Any text.");
+            Paint = Config.Bind("Other", "Paint", new UnityEngine.Color(1f, 0.5f, 0f, 1f), "A colour.");
+            Pair = Config.Bind("Other", "Pair", new UnityEngine.Vector2(1f, 2f), "Something Scarf has no row for: edited as it is written in the config file.");
             Hotkey = Config.Bind("Other", "Hotkey", UnityEngine.KeyCode.F7, "A key.");
             try { System.IO.File.Delete(Config.ConfigFilePath); } catch { }
             Scarf.ModSettings.For(this)
@@ -46,6 +54,9 @@ namespace ScarfProbe
                 .Toggle("Actions", "Live toggle", "Not a config entry.", () => Toggle, v => Toggle = v)
                 .Slider("Actions", "Live slider", "From 0 to 10 in halves.", 0f, 10f, 0.5f, () => Slide, v => Slide = v);
             Scarf.ModSettings.For(this).Summary = "Test rows of every kind.";
+            Scarf.ModSettings.For(this).NeedsRestart(Free);
+            new HarmonyLib.Harmony("com.elevated.scarf.probe").Patch(HarmonyLib.AccessTools.Method(typeof(AudioManager), nameof(AudioManager.PlayUiSfx)),
+                postfix: new HarmonyLib.HarmonyMethod(typeof(ProbePlugin), nameof(CountSound)));
             AddComponent<ProbeBehaviour>();
         }
     }
@@ -56,7 +67,7 @@ namespace ScarfProbe
         public ProbeBehaviour(IntPtr ptr) : base(ptr) { }
         private readonly Probe probe = new Probe();
         private void Start() => probe.Start();
-        private void Update() => probe.Update();
+        private void Update() { probe.Update(); probe.Keys(); }
     }
 
     internal sealed partial class Probe : Runner
@@ -69,6 +80,7 @@ namespace ScarfProbe
             {
                 case "dump": PlanDump(); break;
                 case "title": PlanTitle(); break;
+                case "manual": OpenSettings(); Manual(); break;
                 default: PlanMenu(); break;
             }
         }
@@ -249,8 +261,39 @@ namespace ScarfProbe
         private string Values()
         {
             var p = ProbePlugin.Instance;
-            return $"flag={p.Flag.Value} mode={p.Mode.Value} pick={p.Pick.Value} ranged={p.Ranged.Value} fraction={p.Fraction.Value:0.###} free={p.Free.Value} key={p.Hotkey.Value} presses={ProbePlugin.Presses} toggle={ProbePlugin.Toggle} slide={ProbePlugin.Slide}";
+            return $"flag={p.Flag.Value} mode={p.Mode.Value} pick={p.Pick.Value} ranged={p.Ranged.Value} fraction={p.Fraction.Value:0.###} free={p.Free.Value} key={p.Hotkey.Value} text={p.Text.Value} paint={p.Paint.Value} presses={ProbePlugin.Presses} toggle={ProbePlugin.Toggle} slide={ProbePlugin.Slide}";
         }
+
+        // Mode "manual": does what it reads from BepInEx/scarfprobe/cmd, one step per line, until "quit":
+        // press NAME, goto LABEL, state, hands XDOTOOL-ARGS, shot NAME, wait SECONDS.
+        private void Manual() => Do("manual", 0f, () =>
+        {
+            string path = Path.Combine(Paths.BepInExRootPath, "scarfprobe", "cmd");
+            if (!File.Exists(path)) return false;
+            var lines = File.ReadAllLines(path);
+            File.Delete(path);
+            bool quit = false;
+            Insert(() =>
+            {
+                foreach (var line in lines)
+                {
+                    int s = line.IndexOf(' ');
+                    string verb = s < 0 ? line : line.Substring(0, s), rest = s < 0 ? "" : line.Substring(s + 1);
+                    switch (verb)
+                    {
+                        case "press": Press(rest); break;
+                        case "goto": Goto(rest); break;
+                        case "state": Do("state", 0f, () => State("manual")); break;
+                        case "hands": Hands("hands", rest, 1f); break;
+                        case "shot": Shot(rest); break;
+                        case "wait": Do("wait", float.Parse(rest), () => { }); break;
+                        case "quit": quit = true; break;
+                    }
+                }
+                if (!quit) Manual();
+            });
+            return true;
+        });
 
         private void Press(string what, float wait = 0.8f)
         {
@@ -277,59 +320,180 @@ namespace ScarfProbe
             Do("after hold", 0, () => Log($"  {Scarf.ScarfPlugin.DebugState()} | {Values()}"));
         }
 
+        // Moves down until the highlighted row starts with this text.
+        private void Goto(string label)
+        {
+            float next = 0f;
+            bool up = false;
+            string last = null;
+            Do("go to " + label, 0.5f, () =>
+            {
+                string row = Scarf.ScarfPlugin.DebugRow();
+                if (row.StartsWith(label, StringComparison.OrdinalIgnoreCase)) return true;
+                if (Time.realtimeSinceStartup < next) return false;
+                next = Time.realtimeSinceStartup + 0.3f;
+                // (The list ends at its last row: then back up.)
+                if (row == last) up = !up;
+                last = row;
+                if (up) Menus.Up(); else Menus.Down();
+                return false;
+            });
+        }
+
+        private static object GliderSetting(string key) =>
+            System.Linq.Enumerable.First(((BasePlugin)IL2CPPChainloader.Instance.Plugins["com.elevated.glider"].Instance).Config, e => e.Key.Key == key).Value.BoxedValue;
+
+        // Real keyboard or mouse input: the test rig runs xdotool for these lines.
+        private void Hands(string what, string args, float wait) => Do(what, wait, () => Log("@x " + args));
+
+        private static readonly KeyCode[] keyCodes = (KeyCode[])Enum.GetValues(typeof(KeyCode));
+
+        // What Unity sees of the keyboard while a row is being typed.
+        internal void Keys()
+        {
+            if (Scarf.ScarfPlugin.DebugTyped() == null) return;
+            string input = UnityEngine.Input.inputString ?? "";
+            var seen = "";
+            if (UnityEngine.Input.anyKeyDown || input.Length > 0)
+                foreach (var k in keyCodes) if ((int)k < (int)KeyCode.Mouse0 && UnityEngine.Input.GetKeyDown(k)) seen += " " + k;
+            if (seen.Length > 0 || input.Length > 0) Log($"    keys{seen}; text {string.Join(" ", System.Linq.Enumerable.Select(input, c => ((int)c).ToString("X")))}; frame {Time.unscaledDeltaTime * 1000f:0} ms");
+        }
+
+        // Real keys while a row is being typed: goes on when that much has arrived ("(key)": waits for a key, null: done).
+        private void Typing(string what, string args, string arrived)
+        {
+            if (args != null) Hands(what, args, 0f);
+            Do($"{what}: until \"{arrived ?? "done"}\"", 0.3f, () => Scarf.ScarfPlugin.DebugTyped() == arrived);
+        }
+
+        private void CheckRow(string what, string expected) => Do(what, 0, () => Check(what, Scarf.ScarfPlugin.DebugRow().StartsWith(expected, StringComparison.OrdinalIgnoreCase), Scarf.ScarfPlugin.DebugRow()));
+
+        // Clicks the middle of the highlighted row with the real mouse.
+        private void Click(string what)
+        {
+            Do(what, 1.8f, () =>
+            {
+                var row = Scarf.ScarfPlugin.DebugRowObject();
+                var canvas = row?.GetComponentInParent<Canvas>()?.rootCanvas;
+                if (canvas == null) { Check(what, false, "no row"); return; }
+                var p = RectTransformUtility.WorldToScreenPoint(canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera, row.position);
+                Log($"@x mousemove {p.x + 40:0} {UnityEngine.Screen.height - p.y + 60:0} sleep 0.2 mousemove {p.x:0} {UnityEngine.Screen.height - p.y:0} sleep 0.3 click 1 sleep 0.4 mousemove 3 3 sleep 0.3 key Up");     // a real key: the game stays in mouse mode until one is pressed
+            });
+            // The game goes by the pointer until a real key or button is pressed. Menus.* presses are not real ones.
+            Do("back to keys", 0.3f, () => Events.Publish(new Messages.UI.InputSwitchedToControllerAndKeyboard()));
+        }
+
         // Walks the Mods category like a player: into the test page, every kind of row, and back out.
         private void PlanMenu()
         {
+            var p = ProbePlugin.Instance;
             OpenSettings();
             for (int i = 0; i < 7; i++) Press("down", 0.5f);
             Do("state", 0, () => State("on Mods"));
             Shot("mods-category");
             Press("select", 1.5f);
             Shot("mods-list");
-            // Mods are sorted by name: Glider, Picnic, ScarfProbe.
-            Press("down"); Press("down");
-            Shot("probe-highlighted");
+            Goto("ScarfProbe");
             Press("select", 1.5f);
-            Do("page tree", 0, () => WriteTrees("page"));
-            Shot("page-top");
-            // Actions: Press me, Presses, Live toggle, Live slider
-            Press("select"); Press("select");
-            Press("down"); Press("down"); Press("right");
-            Press("down"); Hold(UIComponents.Values.Enums.UiPlayerInputType.Right, 0.6f);
-            Shot("page-actions");
-            // Switches: TestFlag, FogMode, Flavour
-            Press("down"); Press("right");
-            Press("down"); Press("right");
-            Press("down"); Press("right"); Press("right");
-            Shot("page-switches");
-            // Numbers: RangedInt, Fraction, FreeInt
-            Press("down"); Hold(UIComponents.Values.Enums.UiPlayerInputType.Right, 0.5f);
-            Press("down"); Hold(UIComponents.Values.Enums.UiPlayerInputType.Left, 0.4f);
-            Press("down"); Press("right"); Press("right"); Press("left");
-            Shot("page-numbers");
-            // Other: SomeText, Hotkey
-            Press("down"); Press("select");
-            Press("down");
-            Shot("page-bottom");
-            Do("check values", 0, () =>
+            Do("sections", 0, () => Check("a long page shows its sections", Scarf.ScarfPlugin.DebugState().Contains("rows=Actions|Switches|Numbers|Other|Reset "), Scarf.ScarfPlugin.DebugState()));
+            Shot("page-sections");
+
+            Goto("Actions"); Press("select", 1.5f);
+            Goto("Press me"); Press("select"); Press("select");
+            Goto("Live toggle"); Press("right");
+            Goto("Live slider"); Hold(UIComponents.Values.Enums.UiPlayerInputType.Right, 0.6f);
+            Shot("section-actions");
+            Press("up"); Press("up"); Press("up");
+            Click("mouse click on a button");
+            Do("actions done", 0, () =>
             {
-                var p = ProbePlugin.Instance;
-                Check("button pressed twice", ProbePlugin.Presses == 2, ProbePlugin.Presses.ToString());
+                Check("button pressed twice, then clicked", ProbePlugin.Presses == 3, ProbePlugin.Presses.ToString());
                 Check("live toggle on", ProbePlugin.Toggle);
                 Check("live slider moved", ProbePlugin.Slide > 3f, ProbePlugin.Slide.ToString());
+            });
+            Press("back", 1.5f);
+            CheckRow("Back returns to the section it was opened from", "Actions");
+
+            Goto("Switches"); Press("select", 1.5f);
+            Goto("Test flag"); Press("right");
+            Goto("Fog mode"); Press("right");
+            Goto("Flavour"); Press("right"); Press("right");
+            Shot("section-switches");
+            Do("switches done", 0, () =>
+            {
                 Check("bool entry on", p.Flag.Value);
                 Check("enum entry changed", p.Mode.Value != FogMode.Linear, p.Mode.Value.ToString());
                 Check("list entry changed", p.Pick.Value == "plum", p.Pick.Value);
+            });
+            Press("back", 1.5f);
+
+            Goto("Numbers"); Press("select", 1.5f);
+            Goto("Ranged int"); Hold(UIComponents.Values.Enums.UiPlayerInputType.Right, 0.5f);
+            Goto("Fraction"); Hold(UIComponents.Values.Enums.UiPlayerInputType.Left, 0.4f);
+            Goto("Free int"); Press("right"); Press("right"); Press("left");
+            Shot("section-numbers");
+            Do("numbers done", 0, () =>
+            {
                 Check("ranged int raised", p.Ranged.Value > 4, p.Ranged.Value.ToString());
                 Check("fraction lowered", p.Fraction.Value < 0.5f, p.Fraction.Value.ToString());
                 Check("free int +1 step", p.Free.Value == 73, p.Free.Value.ToString());
+                Check("restart note", Scarf.ScarfPlugin.DebugState().Contains("after a restart"));
             });
             Press("back", 1.5f);
-            Do("back to mods", 0, () => Check("Back returns to the list of mods", Scarf.ScarfPlugin.DebugState().Contains("page=(mods)"), Scarf.ScarfPlugin.DebugState()));
-            Shot("back-to-mods");
+
+            Goto("Other"); Press("select", 1.5f);
+            Goto("Some text"); Press("select");
+            Typing("type", null, "hello"); Typing("type a text", "type --delay 60 ' world!'", "hello world!");
+            Shot("typing");
+            Typing("backspace", "key BackSpace", "hello world"); Typing("enter", "key Return", null);
+            Do("text", 0, () => Check("text typed", p.Text.Value == "hello world", p.Text.Value));
+            Press("select"); Typing("type and cancel", "type --delay 60 xyz", "hello worldxyz"); Typing("escape", "key Escape", null);
+            Do("cancelled", 0, () => Check("Escape cancels typing and keeps the menu open", p.Text.Value == "hello world" && Menus.PauseMenuOpen, p.Text.Value));
+            Goto("Hotkey"); Press("select"); Typing("wait", null, "(key)"); Typing("press a key", "key F9", null);
+            Do("key", 0, () => Check("key bound", p.Hotkey.Value == KeyCode.F9, p.Hotkey.Value.ToString()));
+            Goto("Pair"); Press("select"); Typing("clear", "key --delay 40 " + string.Join(" ", System.Linq.Enumerable.Repeat("BackSpace", 24)), "");
+            Typing("type a pair", "type --delay 60 '{\"x\":3.0,\"y\":4.0}'", "{\"x\":3.0,\"y\":4.0}"); Typing("enter", "key Return", null);
+            Do("pair", 0, () => Check("other types edited as text", p.Pair.Value == new Vector2(3f, 4f), p.Pair.Value.ToString()));
+            Goto("Paint"); Press("select", 1.5f);
+            Goto("Green"); Hold(UIComponents.Values.Enums.UiPlayerInputType.Right, 0.6f);
+            Shot("colour");
+            Do("colour", 0, () => Check("colour slider", p.Paint.Value.g > 0.55f, p.Paint.Value.ToString()));
+            Do("bars", 0, () => Check("every bar shows its value", Scarf.ScarfPlugin.DebugWrongBars() == "", Scarf.ScarfPlugin.DebugWrongBars()));
+            Goto("Code"); Press("select"); Typing("clear", "key --delay 40 " + string.Join(" ", System.Linq.Enumerable.Repeat("BackSpace", 9)), "");
+            Typing("type a colour", "type --delay 60 3366cc", "3366cc"); Typing("enter", "key Return", null);
+            Do("colour code", 0, () => Check("colour code", (Color32)p.Paint.Value is { r: 0x33, g: 0x66, b: 0xCC }, p.Paint.Value.ToString()));
             Press("back", 1.5f);
-            Do("state", 0, () => { State("after second back"); Check("second Back leaves the list", !Screen().SubMenuSelected); });
+            Shot("section-other");
+            Press("back", 1.5f);
+
+            Goto("Reset"); Press("select");
+            CheckRow("Reset asks again", "Press again");
+            Press("select", 1.5f);
+            Do("reset", 0, () => Check("all settings back to default", !p.Flag.Value && p.Pick.Value == "mint" && p.Free.Value == 72 && p.Text.Value == "hello" && p.Hotkey.Value == KeyCode.F7 && p.Paint.Value.g == 0.5f, Values()));
+            Press("back", 1.5f);
+            Do("back to mods", 0, () => Check("Back returns to the list of mods", Scarf.ScarfPlugin.DebugState().Contains("page=(mods)"), Scarf.ScarfPlugin.DebugState()));
+            CheckRow("on the mod it was opened from", "ScarfProbe");
+
+            if (BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins.ContainsKey("com.elevated.glider"))
+            {
+                Goto("Glider"); Press("select", 1.5f);
+                Shot("glider");
+                Goto("General"); Press("select", 1.5f);
+                Shot("glider-general");
+                Goto("Preset"); Press("right", 1f);
+                Do("preset", 0.5f, () => Check("Glider's preset changes on its page", GliderSetting("CapPhysicsRate") is true, $"CapPhysicsRate {GliderSetting("CapPhysicsRate")}"));
+                Press("left", 1f);
+                Press("back", 1.5f); Press("back", 1.5f);
+            }
+
+            Goto("Search"); Press("select"); Typing("search", "type --delay 60 fog", "fog"); Typing("enter", "key Return", null); Do("results", 1.5f, () => { });
+            Do("search", 0, () => Check("search finds a row of another page", Scarf.ScarfPlugin.DebugState().Contains("rows=Fog mode"), Scarf.ScarfPlugin.DebugState()));
+            Shot("search");
+            Press("back", 1.5f);
+            Press("back", 1.5f);
+            Do("state", 0, () => { State("after second back"); Check("Back leaves the list", !Screen().SubMenuSelected); });
             Shot("back-to-categories");
+            Do("sounds", 0, () => { foreach (var s in new[] { "Move", "Select", "Toggle", "Back" }) Check("sound " + s, ProbePlugin.Sounds.TryGetValue(s, out int n) && n > 0, n.ToString()); });
             Press("up", 1.0f);
             Shot("credits");
             Do("log errors", 0, () =>

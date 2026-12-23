@@ -24,6 +24,7 @@ namespace Picnic
         public static bool Travel(Vector3 position, Vector3 rotation, Vector3 bikePosition, Vector3 bikeRotation)
         {
             if (!Game.InGameplay && !Menus.PauseMenuOpen) return false;
+            landing = null;
             travelPos = position; travelRot = rotation; travelBikePos = bikePosition; travelBikeRot = bikeRotation;
             travelPending = true;
             travelRequested = Time.realtimeSinceStartup;
@@ -35,8 +36,38 @@ namespace Picnic
         public static bool Travel(Vector3 position) => Travel(position, Player.Exists ? Player.Transform.eulerAngles : Vector3.zero,
             position + new Vector3(3f, 0.5f, 0f), Vector3.zero);
 
+        // Travels to a point on the map (world x and z, see Map), e.g. a marker the player has set. The height of the
+        // ground is only known there, so Sable arrives high up and is set down as soon as the ground has loaded.
+        public static bool TravelToMap(Vector2 map)
+        {
+            var above = new Vector3(map.x, 600f, map.y);
+            if (!Travel(above)) return false;
+            landing = above;
+            return true;
+        }
+
+        private static Vector3? landing;
+
+        private static void TickLanding()
+        {
+            if (landing == null || travelPending || !Game.InGameplay || !Player.Exists) return;
+            var above = landing.Value;
+            if (Map.ToMap(Player.Position - above).magnitude > 100f) { if (Time.realtimeSinceStartup - travelRequested > 60f) landing = null; return; }
+            if (!Map.Ground(Map.ToMap(above), out var ground))
+            {
+                // Held up there meanwhile, but not forever: there may be no ground at all.
+                if (Time.realtimeSinceStartup - travelRequested > 60f) landing = null; else Player.Teleport(above);
+                return;
+            }
+            landing = null;
+            Player.Teleport(ground + Vector3.up);
+            var bike = Bike.Exists ? Bike.Vehicle.GetComponent<Rigidbody>() : null;
+            if (bike != null) { bike.position = ground + new Vector3(3f, 2f, 0f); bike.velocity = Vector3.zero; }
+        }
+
         private static void TickTravel()
         {
+            TickLanding();
             if (!travelPending) return;
             if (Time.realtimeSinceStartup - travelRequested > 15f) { travelPending = false; PicnicLog.Error("Travel: gameplay did not resume, cancelled"); return; }
             var gameplay = Game.CurrentState?.TryCast<GameplayState>();
@@ -49,7 +80,12 @@ namespace Picnic
         // ---- tuning (1 = the game's own value; nothing here is saved)
 
         // Sable's speed on the ground (walking, running, sprinting).
-        public static float MoveSpeed { get; set; } = 1f;
+        public static float MoveSpeed
+        {
+            get => moveSpeed;
+            set { moveSpeed = value; if (value != 1f) MoveSpeedPatch.Install(); }
+        }
+        private static float moveSpeed = 1f;
         // Sideways speed while gliding.
         public static float GlideSpeed { get; set; } = 1f;
         // Steering speed in the air (jumping and falling).
@@ -59,8 +95,8 @@ namespace Picnic
         // Gravity for everything.
         public static float Gravity { get; set; } = 1f;
 
-        private static float baseGlide = -1f, baseAir = -1f, baseAirForce = -1f;
-        private static System.IntPtr tunedCharacter;
+        private static float baseGlide, baseAir, baseAirForce;
+        private static System.IntPtr tunedCharacter;        // the character that has scaled values now
         private static Vector3 baseGravity;
         private static bool gravityApplied;
         private static System.IntPtr tunedHandling;
@@ -77,12 +113,14 @@ namespace Picnic
             }
 
             var c = Player.Character;
-            if (c != null)
+            bool scale = GlideSpeed != 1f || AirSpeed != 1f;
+            if (c != null && (scale || c.Pointer == tunedCharacter))
             {
                 if (c.Pointer != tunedCharacter) { tunedCharacter = c.Pointer; baseGlide = c.HoverLateralSpeed; baseAir = c.MaxAirMoveSpeed; baseAirForce = c.AirMoveForce; }
                 c.HoverLateralSpeed = baseGlide * GlideSpeed;
                 c.MaxAirMoveSpeed = baseAir * AirSpeed;
                 c.AirMoveForce = baseAirForce * AirSpeed;
+                if (!scale) tunedCharacter = System.IntPtr.Zero;    // back to normal: nothing to do until the next change
             }
 
             // The bike's handling is an asset shared by a set of parts: scale whichever one is fitted, and put the

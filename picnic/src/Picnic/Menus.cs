@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Core.GameManagerStates;
+using GameTemplate;
 using Messages.UI.ModalMessages;
 using UIComponents;
 using UIComponents.Layout.Components;
@@ -100,20 +101,32 @@ namespace Picnic
         // Answers the open two-option / confirmation modal (0 = first option).
         public static void ChooseModalOption(int index) => Events.Publish(new OnModalChoiceMade(index));
 
-        // Gameplay: opens the pause menu (journal/inventory/map/settings) on the next frame.
+        // The game opens its pause menu only while nothing else has the stage: no conversation or cutscene, no loading
+        // screen, no tutorial page.
+        public static bool CanOpenPauseMenu
+        {
+            get
+            {
+                var loading = GameManagerCore.LoadingScreen;
+                return Game.InGameplay && !Game.InScene && !TutorialManager.BlockingMainMenu &&
+                    (loading == null || loading.CurrentState == EAnimateOnOffState.Off);
+            }
+        }
+
+        // Gameplay: opens the pause menu (journal/inventory/map/settings) on the next frame. False if the game wouldn't.
         public static bool OpenPauseMenu()
         {
             var gameplay = Game.CurrentState?.TryCast<GameplayState>();
-            if (gameplay == null) return false;
+            if (gameplay == null || !CanOpenPauseMenu) return false;
             gameplay._tryMainMenuState = true;
             return true;
         }
 
-        // Gameplay: opens the map screen on the next frame.
+        // Gameplay: opens the map screen on the next frame. False if the game wouldn't.
         public static bool OpenMap()
         {
             var gameplay = Game.CurrentState?.TryCast<GameplayState>();
-            if (gameplay == null) return false;
+            if (gameplay == null || !CanOpenPauseMenu) return false;
             gameplay._tryMainMenuState = true;
             gameplay._tryOpenMapScreen = true;
             return true;

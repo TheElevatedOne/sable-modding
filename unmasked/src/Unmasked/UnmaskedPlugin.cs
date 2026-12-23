@@ -52,7 +52,7 @@ namespace Unmasked
             HudKey = Config.Bind("Hotkeys", "HideHud", KeyCode.None, "Shows or hides the game's HUD.");
             SavePositionKey = Config.Bind("Hotkeys", "SavePosition", KeyCode.None, "Remembers where Sable stands.");
             ReturnKey = Config.Bind("Hotkeys", "ReturnToSavedPosition", KeyCode.None, "Travels back to the remembered position.");
-            SavedPosition = Config.Bind("Travel", "SavedPosition", "", "The remembered position (x y z), set with Save this position.");
+            SavedPosition = Config.Bind("Travel", "SavedPosition", "", "The remembered positions (x y z name; ...), set with Save this position.");
             BuildPage();
             ModSettings.For(this).Hide(SavedPosition);
             AddComponent<UnmaskedDriver>();
@@ -102,9 +102,11 @@ namespace Unmasked
 
             page.Slider("Bike", "Bike speed", "Top speed and acceleration of the bike. 1 is normal.", 0.5f, 5f, 0.25f,
                     () => Cheats.BikeSpeed, v => Cheat(() => Cheats.BikeSpeed = v), Times)
+                .Button("Bike", "Bring the bike here", "Sets the bike down next to Sable, wherever it is.", () => Cheat(() => Bike.Summon()))
                 .Button("Bike", "Reset the bike", "The game's own bike reset.", () => Cheat(() => Cheats.ResetBike()))
                 .Button("Bike", "Random bike", "Fits random bike parts.", () => Cheat(() => Cheats.RandomBike()));
 
+            Looks.AddTo(page);
             QuestSkipper.AddTo(page);
 
             page.Button("Items", "Give all items", "One of every item.", () => Cheat(() => Cheats.GiveAllItems()))
@@ -125,12 +127,13 @@ namespace Unmasked
 
             page.Toggle("Debug", "Game's FPS counter", "The frame counter the developers left in.", () => DevTools.FpsCounter, v => DevTools.FpsCounter = v)
                 .Toggle("Debug", "Hide the HUD", "Hides the game's interface while playing. Menus stay visible.", () => HideHud, v => HideHud = v)
+                .Toggle("Debug", "Photo camera without limits", "In the game's photo mode, lets the camera fly any distance and through walls.", () => PhotoMode.Unlimited, v => PhotoMode.Unlimited = v)
                 .Toggle("Debug", "Autosave", "Off stops the game from saving by itself.", () => Cheats.AutoSaveEnabled, v => Cheats.AutoSaveEnabled = v)
                 .Button("Debug", "Save now", "Writes the save to disk.", () => Cheats.SaveToDisk())
                 .Info("Debug", "Position", "Where Sable is.", () => Player.Exists ? Overlay.Format(Player.Position) : "-")
                 ;
             page.Info("Achievements", "Steam achievements", "Off means nothing reaches Steam: no achievement, no stat.",
-                () => Achievements.BlockSteam ? (Achievements.SteamBlockActive ? "off" : "switching off") : "on");
+                () => !Achievements.SteamRunning ? "Steam isn't running" : Achievements.BlockSteam ? (Achievements.SteamBlockActive ? "off" : "switching off") : "on");
             page.Name(AchievementsOff, "Achievements off").Name(ProtectAchievements, "Off after cheating");
         }
     }

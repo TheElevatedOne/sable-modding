@@ -51,20 +51,51 @@ namespace UnmaskedProbe
 
         private void Downs(int n) { for (int i = 0; i < n; i++) Press("down", 0.35f); }
 
-        // Moves the highlight to a row of the open page, wherever it is now (a mouse pointer resting over the
-        // window highlights the row under it when a page opens).
-        private void GoTo(int row)
+        // Moves the highlight down to the row with this label.
+        private void Goto(string label)
         {
-            int tries = 0;
-            Do("go to row " + row, 0.4f, () =>
+            float next = 0f;
+            Do("go to " + label, 0.4f, () =>
             {
-                var m = System.Text.RegularExpressions.Regex.Match(Scarf.ScarfPlugin.DebugState(), @"\[SettingsScreen:[^\]]*listIndex=(\d+)");
-                if (!m.Success || ++tries > 60) return true;
-                int at = int.Parse(m.Groups[1].Value);
-                if (at == row) return true;
-                if (at < row) Menus.Down(); else Menus.Up();
+                if (Scarf.ScarfPlugin.DebugRow().StartsWith(label, StringComparison.OrdinalIgnoreCase)) return true;
+                if (Time.realtimeSinceStartup < next) return false;
+                next = Time.realtimeSinceStartup + 0.25f;
+                Menus.Down();
                 return false;
             });
+        }
+
+        // Opens a section of the page, does something there and comes back.
+        private void Section(string name, params Action[] steps)
+        {
+            Goto(name); Press("select", 1.2f);
+            foreach (var step in steps) step();
+            Shot("section-" + name.ToLowerInvariant());
+            Press("back", 1f);
+        }
+
+        private static BepInEx.Configuration.ConfigEntryBase Setting(string section, string key) =>
+            ((BasePlugin)IL2CPPChainloader.Instance.Plugins[Unmasked.UnmaskedPlugin.Guid].Instance).Config[section, key];
+
+        // Real keys: the test rig runs xdotool for these lines.
+        private void Keys(string what, string args, float wait) => Do(what, wait, () => Log("@x " + args));
+
+        // The heading with the flattest ground and nothing in the way for 150 m.
+        private static float OpenDirection(Vector3 from, out float steepest)
+        {
+            float best = 0f; steepest = float.MaxValue;
+            for (float yaw = 0f; yaw < 360f; yaw += 15f)
+            {
+                var way = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
+                float worst = 0f, last = from.y;
+                for (float d = 6f; d <= 150f; d += 6f)
+                {
+                    float y = Map.ToWorld(Map.ToMap(from + way * d)).y;
+                    worst = Mathf.Max(worst, Mathf.Abs(y - last)); last = y;
+                }
+                if (worst < steepest) { steepest = worst; best = yaw; }
+            }
+            return best;
         }
 
         private void OpenMods()
@@ -82,14 +113,11 @@ namespace UnmaskedProbe
             });
             Downs(7);
             Press("select", 1.5f);
-            // Mods by name: Glider, Picnic, Unmasked.
-            Downs(2);
-            Press("select", 1.5f);
+            Goto("Unmasked"); Press("select", 1.5f);
         }
 
         private void CloseMenu()
         {
-            Press("back", 1.2f); Press("back", 1.2f);
             Do("close pause menu", 2.5f, () => { Menus.ClosePauseMenu(); });
             Do("playing again", 1f, () => Game.InGameplay);
         }
@@ -101,15 +129,14 @@ namespace UnmaskedProbe
             {
                 moneyBefore = Inventory.Money;
                 Log($"  money={moneyBefore} noclip={Cheats.NoClip} time={World.TimeOfDay:0.00} dayLength={Cheats.DayLengthMinutes} blockActive={Achievements.SteamBlockActive}");
-                Check("Steam block in place before any cheat", Achievements.SteamBlockActive);
+                Check("Steam blocked or absent before any cheat", Achievements.SteamBlockActive || !Achievements.SteamRunning, $"Steam running: {Achievements.SteamRunning}");
             });
 
-            // The page through the menu: Player starts with No clip, No clip speed, Endless stamina, Cuts.
+            // The page through the menu, section by section.
             OpenMods();
-            Shot("page-player");
-            GoTo(0); Press("right");                          // No clip on
-            GoTo(3); Press("right"); Press("right");          // Cuts +200
-            for (int i = 1; i <= 6; i++) { Downs(6); Shot("page-" + i); }
+            Shot("page");
+            Section("Player", () => { Goto("No clip"); Press("right"); Goto("Cuts"); Press("right"); Press("right"); });
+            foreach (var name in new[] { "Travel", "Bike", "Looks", "Fishing", "Quests", "Items", "World", "Debug" }) Section(name);
             Do("after menu", 0, () =>
             {
                 Check("no clip switched on from the menu", Cheats.NoClip);
@@ -158,6 +185,63 @@ namespace UnmaskedProbe
                 Check("gravity back", Mathf.Abs(Physics.gravity.y - gravity) < 0.01f, Physics.gravity.y.ToString());
                 Check("bike top speed back", !Bike.Exists || Mathf.Abs(Bike.Vehicle.VehicleHandling.MaxSpeed - bikeSpeed) < 0.01f, Bike.Exists ? Bike.Vehicle.VehicleHandling.MaxSpeed.ToString() : "-");
             });
+
+            // The bike: brought here, mounted, ridden at normal and at double speed.
+            float ridden = 0f; Vector3 start = Vector3.zero;
+            Do("bring the bike", 2.5f, () => { Cheats.UnlockBike(); Check("bike brought here", Bike.Summon() && (Bike.Position - Player.Position).magnitude < 6f); });
+            Do("turn it to open ground", 1f, () => { float yaw = OpenDirection(Bike.Position, out float slope); Bike.Vehicle.transform.rotation = Quaternion.Euler(0f, yaw, 0f); Log($"  heading {yaw:0}, steepest {slope:0} m per 6 m"); });
+            Do("get on", 2f, () => Check("mounted", Bike.Mount()));
+            void Riding(string what)
+            {
+                var vehicle = Bike.Vehicle; var body = vehicle.GetComponent<Rigidbody>(); var input = UnityEngine.Object.FindObjectOfType<VehicleControllerInput>();
+                bool hit = Physics.Raycast(Bike.Position + Vector3.up * 0.5f, Bike.Transform.forward, out var ahead, 60f);
+                Log($"  {what}: throttle {vehicle.Accelerator:0.00} (action {input?.Actions?.Accelerator?.Value:0.00}, input {(input == null ? "missing" : input.enabled ? "on" : "off")}), engine {vehicle.EngineOn}, grounded {vehicle.Grounded}, locked {vehicle.RigidbodyLocked}, " +
+                    $"{(body == null ? 0f : body.velocity.magnitude):0.0} m/s of {vehicle.VehicleHandling.MaxSpeed:0}, heading {Bike.Transform.eulerAngles.y:0}, pitch {Bike.Transform.eulerAngles.x:0}, at {Bike.Position}, ahead {(hit ? $"{ahead.collider.name} in {ahead.distance:0} m" : "free")}, time scale {Time.timeScale:0.00}");
+            }
+            Do("ride 1x", 4f, () => { Check("riding", Bike.Riding, Player.MovementState); Control.Drive(1f, 0f); });
+            Do("ride 1x more", 3f, () => { Riding("1x"); start = Player.Position; });
+            Do("ride 2x", 4f, () => { ridden = Flat(Player.Position - start); Cheats.BikeSpeed = 2f; });
+            Do("ride 2x more", 3f, () => { Riding("2x"); start = Player.Position; });
+            Shot("riding");
+            Do("get off", 3f, () =>
+            {
+                float fast = Flat(Player.Position - start);
+                Control.ReleaseAll(); Cheats.BikeSpeed = 1f;
+                Check("bike speed 2x rides faster", ridden > 10f && fast > ridden * 1.3f, $"{ridden:0} m -> {fast:0} m in 3 s");
+            });
+            Do("stand", 2f, () => Check("dismounted", Bike.Dismount()));
+
+            // Glide speed and air control: values hold while set and return afterwards.
+            float glide = 0f, air = 0f;
+            Do("tune the air", 0.5f, () => { glide = Player.Character.HoverLateralSpeed; air = Player.Character.MaxAirMoveSpeed; Cheats.GlideSpeed = 3f; Cheats.AirSpeed = 2f; });
+            Do("check the air", 0.5f, () =>
+            {
+                Check("glide speed tripled", glide > 0f && Mathf.Abs(Player.Character.HoverLateralSpeed - glide * 3f) < 0.01f, $"{glide} -> {Player.Character.HoverLateralSpeed}");
+                Check("air control doubled", air > 0f && Mathf.Abs(Player.Character.MaxAirMoveSpeed - air * 2f) < 0.01f, $"{air} -> {Player.Character.MaxAirMoveSpeed}");
+                Cheats.GlideSpeed = 1f; Cheats.AirSpeed = 1f;
+            });
+            Do("check the air again", 0, () => Check("glide and air back", Mathf.Abs(Player.Character.HoverLateralSpeed - glide) < 0.01f && Mathf.Abs(Player.Character.MaxAirMoveSpeed - air) < 0.01f));
+
+            // Hotkeys, with real keys: F6 no clip, F7 overlay, F8 HUD, F9 save the position, F10 fast forward.
+            int saved = 0;
+            Do("bind keys", 0.5f, () =>
+            {
+                Setting("Hotkeys", "NoClip").SetSerializedValue("F6"); Setting("Hotkeys", "Overlay").SetSerializedValue("F7"); Setting("Hotkeys", "HideHud").SetSerializedValue("F8");
+                Setting("Hotkeys", "SavePosition").SetSerializedValue("F9"); Setting("Hotkeys", "FastForward").SetSerializedValue("F10");
+                Unmasked.UnmaskedPlugin.OverlayVisible = false; saved = Setting("Travel", "SavedPosition").GetSerializedValue().Length;
+            });
+            Keys("press the hotkeys", "key --delay 200 F6 F7 F8 F9 F10", 6f);
+            Do("check hotkeys", 1f, () =>
+            {
+                Check("hotkey: no clip", Cheats.NoClip);
+                Check("hotkey: overlay", Unmasked.UnmaskedPlugin.OverlayVisible);
+                Check("hotkey: HUD hidden", Unmasked.UnmaskedPlugin.HideHud && !Menus.HudVisible);
+                Check("hotkey: position saved", Setting("Travel", "SavedPosition").GetSerializedValue().Length > saved, Setting("Travel", "SavedPosition").GetSerializedValue());
+                Check("hotkey: fast forward", Mathf.Approximately(Time.timeScale, 4f), Time.timeScale.ToString());
+            });
+            Shot("hud-hidden");
+            Keys("press them again", "key --delay 200 F6 F7 F8 F10", 2.5f);
+            Do("check hotkeys off", 0, () => Check("hotkeys switch back", !Cheats.NoClip && !Unmasked.UnmaskedPlugin.OverlayVisible && Menus.HudVisible && Mathf.Approximately(Time.timeScale, 1f)));
 
             // Travel: to a fast travel point and back to where we were.
             Vector3 home = Vector3.zero, target = Vector3.zero;
@@ -291,7 +375,7 @@ namespace UnmaskedProbe
                 Check("region maps found", maps.Count >= 7, maps.Count + " maps");
                 Check("every missing map given", given == missing && maps.All(m => Inventory.Count(m) > 0), $"{given} given, {missing} were missing");
             });
-            Do("achievements", 0, () => Check("achievements still off after cheating", Achievements.BlockSteam && Achievements.SteamBlockActive));
+            Do("achievements", 0, () => Check("achievements still off after cheating", Achievements.BlockSteam && (Achievements.SteamBlockActive || !Achievements.SteamRunning)));
 
             Do("hide hud, speed 4x", 2.0f, () => { Unmasked.UnmaskedPlugin.HideHud = true; Unmasked.UnmaskedPlugin.GameSpeed = 4f; });
             Do("check speed", 0, () => Check("game speed applied while playing", Mathf.Approximately(Time.timeScale, 4f), Time.timeScale.ToString()));

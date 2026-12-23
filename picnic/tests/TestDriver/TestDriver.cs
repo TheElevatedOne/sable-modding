@@ -5,6 +5,7 @@ using System.Linq;
 using BepInEx;
 using BepInEx.Unity.IL2CPP;
 using Picnic;
+using Quadtree.Vehicle;
 using UnityEngine;
 
 namespace PicnicTestDriver
@@ -32,7 +33,7 @@ namespace PicnicTestDriver
         private void Update() => Runner.Instance.Update();
     }
 
-    internal sealed class Runner
+    internal sealed partial class Runner
     {
         internal static readonly Runner Instance = new Runner();
 
@@ -195,8 +196,8 @@ namespace PicnicTestDriver
 
             Do("cheats: safety", 0, () =>
             {
-                bool safe = Achievements.SteamBlockActive;
-                Check("steam achievements blocked", safe, "");
+                bool safe = Achievements.SteamBlockActive || !Achievements.SteamRunning;
+                Check("steam achievements blocked", safe, $"Steam running: {Achievements.SteamRunning}");
                 if (!safe) { Note("Steam block is off: skipping cheats"); SkipUntil("open pause menu"); }
                 return true;
             });
@@ -307,6 +308,93 @@ namespace PicnicTestDriver
             Do("cheat: noclip off", 1, () => { Check("Cheats.NoClip", Cheats.NoClip, ""); Cheats.NoClip = false; return true; });
             Do("cheats: steam calls", 0, () => { Note($"  Steam achievement/stat calls blocked so far: {Achievements.BlockedSteamCalls}"); return true; });
 
+            // Places, looks, fishing, eggs, conversations and the plain events.
+            Do("game events: listen", 0, () =>
+            {
+                GameEvents.ItemChanged += (item, before, now) => { itemEvents++; Note($"  event ItemChanged {ItemDb.NameOf(item)} {before} -> {now}"); };
+                GameEvents.MoneyChanged += (held, by) => { moneyEvents++; Note($"  event MoneyChanged {held} ({by})"); };
+                GameEvents.QuestChanged += r => Note($"  event QuestChanged {r?.Name} {r?.Status}");
+                GameEvents.HourPassed += () => { hourEvents++; Note($"  event HourPassed at {World.TimeOfDay:0.00}"); };
+                GameEvents.FastTravelled += d => { travelEvents++; Note($"  event FastTravelled {Map.NameOf(d)}"); };
+                GameEvents.PlaceEntered += n => Note($"  event PlaceEntered {n}");
+                GameEvents.BikeMounted += () => mounted++; GameEvents.BikeDismounted += () => dismounted++;
+                GameEvents.CutsceneStarted += () => Note("  event CutsceneStarted"); GameEvents.CutsceneEnded += () => Note("  event CutsceneEnded");
+                Dialogue.Started += s => Note("  event Dialogue.Started " + s?.name); Dialogue.Line += l => Note("  event Dialogue.Line " + l); Dialogue.Ended += s => Note("  event Dialogue.Ended");
+                return true;
+            });
+            Do("game events: cause some", 1, () =>
+            {
+                // (The cheats above gave one of everything.)
+                var item = ItemDb.All.First(i => ItemDb.NameOf(i) != null && Inventory.Count(i) > 0);
+                Inventory.Remove(item, 1); Inventory.Add(item, 1); Cheats.Money = Cheats.Money + 5; Cheats.TimeOfDay = 11.98f;
+                return true;
+            });
+            Do("game events: heard", 0, () => { Check("item events", itemEvents >= 1, itemEvents + ""); Check("money event", moneyEvents >= 1, moneyEvents + ""); return true; });
+            Do("map", 0, () =>
+            {
+                int before = Map.Markers.Count(), free = Map.FreeMarkers;
+                var at = Player.Position + new Vector3(500f, 0f, 200f);
+                var m = Map.AddMarker(at);
+                Check("Map.AddMarker", m != null && Map.Markers.Count() == before + 1, $"{before} markers, {free} free, new one at {m?.MapLocation}");
+                Check("marker is where it was asked for", m != null && (m.MapLocation - Map.ToMap(at)).magnitude < 1f, "");
+                Map.RemoveMarker(m);
+                Check("Map.RemoveMarker", Map.Markers.Count() == before, "");
+                Check("Map.Destinations", Map.Destinations.Count() > 10, Map.Destinations.Count() + " places, nearest: " + Map.NameOf(Map.Nearest(Player.Position)));
+                Check("names of places", Map.Destinations.Any(d => GameText.Place(d.LocationNameKey) != null), string.Join(", ", Map.Destinations.Select(Map.NameOf).Distinct().Take(8)));
+                return true;
+            });
+            foreach (var slot in new[] { ClothingPartType.Head, ClothingPartType.Body, ClothingPartType.Legs })
+            {
+                var part = slot; ClothingItem worn = null, other = null;
+                Do("outfit " + part, 1.5f, () =>
+                {
+                    worn = Outfit.Current(part);
+                    other = Outfit.All(part).FirstOrDefault(c => worn == null || c.Pointer != worn.Pointer);
+                    Note($"  {part}: {Outfit.All(part).Count()} there are, {Outfit.Owned(part).Count()} owned, wearing '{Outfit.NameOf(worn)}'");
+                    Check($"Outfit.Wear {part}", Outfit.Wear(other), Outfit.NameOf(other));
+                    return true;
+                });
+                Do("outfit check " + part, 0.5f, () =>
+                {
+                    Check($"wearing it: {part}", Outfit.Current(part)?.Pointer == other?.Pointer, Outfit.NameOf(Outfit.Current(part)));
+                    if (part == ClothingPartType.Legs) Shot("8-outfit");
+                    return true;
+                });
+                Do("outfit back " + part, 1, () => { if (worn != null) Check($"back to the old {part}", Outfit.Wear(worn) && Outfit.Current(part)?.Pointer == worn.Pointer, ""); else Outfit.Remove(part); return true; });
+            }
+            VehiclePart fitted = null, spare = null;
+            Do("bike parts", 1.5f, () =>
+            {
+                fitted = BikeParts.Current(VehiclePartType.Front);
+                spare = BikeParts.All(VehiclePartType.Front).FirstOrDefault(p => fitted == null || p.Pointer != fitted.Pointer);
+                Note($"  fronts: {BikeParts.All(VehiclePartType.Front).Count()} there are, fitted '{BikeParts.NameOf(fitted)}'; {BikeParts.Paints.Count()} paints");
+                Check("BikeParts.Fit", BikeParts.Fit(spare), BikeParts.NameOf(spare));
+                Check("BikeParts.Paint", BikeParts.Paint(VehiclePartType.Front, BikeParts.Paints.Skip(1).FirstOrDefault()), "");
+                return true;
+            });
+            Do("bike parts check", 1, () =>
+            {
+                Check("part is fitted", BikeParts.Current(VehiclePartType.Front)?.Pointer == spare?.Pointer, BikeParts.NameOf(BikeParts.Current(VehiclePartType.Front)));
+                if (fitted != null) Check("old part back", BikeParts.Fit(fitted), "");
+                return true;
+            });
+            Do("fishing", 0, () =>
+            {
+                Check("Fishing lists", Fishing.Fish.Any() && Fishing.Rods.Any(), $"{Fishing.Fish.Count()} fish, {Fishing.Rods.Count()} rods, state {Fishing.State}");
+                var fish = ItemDb.NameOf(Fishing.Fish.First().InventoryItem);
+                Fishing.NextCatch = fish; Check("Fishing.NextCatch", Fishing.NextCatch == fish, fish); Fishing.NextCatch = null;
+                return true;
+            });
+            Do("chums", 0, () => { Check("Chums", Chums.Delivered >= 0 && Chums.Carried >= 0, $"{Chums.Nearby.Count()} nearby, {Chums.Carried} carried, {Chums.Delivered} delivered"); return true; });
+            Do("bike: get on", 2, () => { Bike.Summon(); Check("Bike.Mount", Bike.Mount(), ""); return true; });
+            Do("bike: throttle", 1, () => { Check("Bike.Riding", Bike.Riding, Player.MovementState); Control.Drive(1f, 0.5f); return true; });
+            Do("bike: get off", 2, () => { Check("Control.Drive", Bike.Vehicle.Accelerator > 0.9f && Bike.Vehicle.SteeringInput > 0.1f, $"throttle {Bike.Vehicle.Accelerator:0.00}, steering {Bike.Vehicle.SteeringInput:0.00}"); Control.ReleaseAll(); Check("Bike.Dismount", Bike.Dismount(), ""); return true; });
+            Do("bike: events", 0, () => { Check("mount events", mounted == 1 && dismounted == 1, $"{mounted} on, {dismounted} off"); return true; });
+            Do("land on the map", 0, () => { landAt = Map.ToMap(Player.Position) + new Vector2(150f, 150f); Check("Cheats.TravelToMap", Cheats.TravelToMap(landAt), landAt + ""); return true; });
+            Do("wait for landing", 4, () => Game.InGameplay && !Cheats.TravelPending && Player.Exists && (Map.ToMap(Player.Position) - landAt).magnitude < 20f);
+            Do("landed", 0, () => { Check("standing on the ground there", Physics.Raycast(Player.Position + Vector3.up, Vector3.down, 6f), $"{Player.Position} {Player.MovementState}"); Check("hour event", hourEvents >= 1, hourEvents + ""); return true; });
+            Do("screenshot landed", 1, () => Shot("9-landed"));
+
             Do("open pause menu", 0, () => { Check("Menus.OpenPauseMenu", Menus.OpenPauseMenu(), ""); return true; });
             Do("wait for pause menu", 2, () => Menus.PauseMenuOpen && Menus.FocusedCanvas != null);
             Do("menu canvases", 0, () => { Check("open canvases", Menus.OpenCanvases.Any(), string.Join(", ", Menus.OpenCanvases.Select(c => c.name))); return true; });
@@ -318,6 +406,14 @@ namespace PicnicTestDriver
             Do("wait for gameplay again", 2, () => Game.InGameplay);
             Do("events seen", 0, () => { Check("gameplay re-entered", Game.InGameplay, Game.CurrentStateName); return true; });
 
+            if (Environment.GetEnvironmentVariable("PICNIC_TEST_DOORS") == "1")
+            {
+                // (Ends in a cutscene, which can't be paused: nothing after it.)
+                PlanDoors();
+                Do("finish", 0, () => { Finish(); return true; });
+                return;
+            }
+
             Do("quit to title", 0, () => { Menus.OpenPauseMenu(); return true; });
             Do("wait for menu", 2, () => Menus.PauseMenuOpen);
             Do("quit", 0, () => { Check("Menus.QuitToTitle", Menus.QuitToTitle(), ""); return true; });
@@ -325,6 +421,8 @@ namespace PicnicTestDriver
             Do("finish", 0, () => { Finish(); return true; });
         }
 
+        private int itemEvents, moneyEvents, hourEvents, travelEvents, mounted, dismounted;
+        private Vector2 landAt;
         private Vector3 fastTravelFrom;
         private float titleLeftAt;
         private float started0, lastPress;

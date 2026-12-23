@@ -30,6 +30,9 @@ namespace Picnic
         // True while the player is in the world (not on the title screen or in the pause menu).
         public static bool InGameplay => CurrentState?.TryCast<GameplayState>() != null;
 
+        // True while a conversation or a cutscene runs: the player can't move and the pause menu can't be opened.
+        public static bool InScene => CurrentState?.TryCast<GameplayState>() is { } gameplay && gameplay.CurrentlyInInkOrTimeline;
+
         // True once a save has been loaded and the player has been in the world at least once.
         public static bool IsReady { get; private set; }
 

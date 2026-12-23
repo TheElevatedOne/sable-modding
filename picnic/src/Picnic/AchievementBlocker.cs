@@ -53,12 +53,7 @@ namespace Picnic
             if (failed) return false;
             try
             {
-                if (lib == IntPtr.Zero)
-                {
-                    var path = Path.Combine(Paths.GameRootPath, "Sable_Data", "Plugins", "x86_64", "steam_api64.dll");
-                    if (!NativeLibrary.TryLoad(path, out lib)) { Fail("steam_api64.dll not found"); return false; }
-                    getInterface = Marshal.GetDelegateForFunctionPointer<GetInterfaceFn>(NativeLibrary.GetExport(lib, "SteamAPI_SteamUserStats_v012"));
-                }
+                if (!TryLoad()) { Fail("steam_api64.dll not found"); return false; }
                 var self = getInterface();
                 if (self == IntPtr.Zero) return false; // Steam not initialised yet
                 var table = *(IntPtr**)self;
@@ -77,6 +72,27 @@ namespace Picnic
             }
             Installed = true;
             PicnicLog.Info("Achievement blocker installed: Steam achievements and stats are blocked");
+            return true;
+        }
+
+        // The game is connected to Steam. False without Steam: then nothing can reach it anyway.
+        internal static bool SteamRunning
+        {
+            get
+            {
+                if (Installed) return true;
+                if (!TryLoad()) return false;
+                try { return getInterface() != IntPtr.Zero; } catch { return false; }
+            }
+        }
+
+        private static bool TryLoad()
+        {
+            if (lib != IntPtr.Zero) return true;
+            var path = Path.Combine(Paths.GameRootPath, "Sable_Data", "Plugins", "x86_64", "steam_api64.dll");
+            if (!NativeLibrary.TryLoad(path, out var found)) return false;
+            getInterface = Marshal.GetDelegateForFunctionPointer<GetInterfaceFn>(NativeLibrary.GetExport(found, "SteamAPI_SteamUserStats_v012"));
+            lib = found;
             return true;
         }
 

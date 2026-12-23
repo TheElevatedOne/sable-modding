@@ -82,7 +82,15 @@ namespace Picnic
             public readonly List<(string, Il2CppSystem.Object, string)> Vars = new List<(string, Il2CppSystem.Object, string)>();
         }
 
-        internal static bool Knows(string stage) { try { return Prepare() && sites.ContainsKey(stage); } catch { return false; } }
+        internal static bool Knows(string stage)
+        {
+            try { return Prepare() && sites.ContainsKey(stage); }
+            catch (Exception e) { Note("looking up " + stage, e); return false; }
+        }
+
+        // The game's scripts contain dead ends that a real playthrough never reaches: running into one is normal here
+        // and only worth a line when something is being looked for.
+        private static void Note(string what, Exception e) => PicnicLog.Debug($"QuestScenes: {what}: {e.Message}");
 
         internal static QuestSkip Find(string stage)
         {
@@ -158,18 +166,18 @@ namespace Picnic
                 while (steps++ < 400)
                 {
                     try { if (!sim.canContinue) break; sim.Continue(); }
-                    catch { failed = true; break; }
+                    catch (Exception e) { Note("story", e); failed = true; break; }
                     Collect(tags);
                 }
-                try { if (sim.hasError) sim.ResetErrors(); } catch { }
+                try { if (sim.hasError) sim.ResetErrors(); } catch (Exception e) { Note("reset errors", e); }
                 bool reached = Stages().Contains(stage);
                 int n = 0;
-                if (!failed && steps < 400) { try { n = sim.currentChoices?.Count ?? 0; } catch { } }
+                if (!failed && steps < 400) { try { n = sim.currentChoices?.Count ?? 0; } catch (Exception e) { Note("choices", e); } }
                 if (n == 0) return reached;
                 if (reached)
                 {
                     if (after++ >= 4) return true;
-                    try { sim.ChooseChoiceIndex(0); } catch { return true; }
+                    try { sim.ChooseChoiceIndex(0); } catch (Exception e) { Note("first choice", e); return true; }
                     continue;
                 }
                 if (depth >= 6 || budget <= 0) return false;
@@ -183,7 +191,7 @@ namespace Picnic
                         sim.ChooseChoiceIndex(i);
                         if (Search(tags, stage, depth + 1, ref budget, after)) return true;
                     }
-                    catch { }
+                    catch (Exception e) { Note("choice " + i, e); }
                     sim.state.LoadJson(saved);
                     tags.RemoveRange(mark, tags.Count - mark);
                 }
@@ -224,7 +232,7 @@ namespace Picnic
             foreach (var name in globals)
             {
                 Il2CppSystem.Object v = null;
-                try { v = vars[name]; } catch { }
+                try { v = vars[name]; } catch (Exception e) { Note("variable " + name, e); }
                 list.Add((v, v?.ToString()));
             }
             return list;
@@ -255,7 +263,7 @@ namespace Picnic
                 if (name == "AllQuestStates" || name == "SpeakerName" || name == "mask_caster_cutscene_item" || name.StartsWith("_") ||
                     name.IndexOf("debug", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                 string type;
-                try { type = value.GetIl2CppType().FullName; } catch { continue; }
+                try { type = value.GetIl2CppType().FullName; } catch (Exception e) { Note("type of " + name, e); continue; }
                 if (type != "System.Int32" && type != "System.Single" && type != "System.Boolean" && type != "System.String") continue;
                 // Played with made-up amounts, counters would be made up too: keep only switches.
                 if (run.Assumed && text != "0" && text != "1" && text != "True" && text != "False") continue;

@@ -20,6 +20,9 @@ namespace Picnic
         // True when BlockSteam is on and the block is actually in place.
         public static bool SteamBlockActive => AchievementBlocker.Wanted && AchievementBlocker.Installed;
 
+        // The game is connected to Steam. Without Steam there is nothing to block.
+        public static bool SteamRunning => AchievementBlocker.SteamRunning;
+
         // Steam calls stopped by BlockSteam so far.
         public static int BlockedSteamCalls => AchievementBlocker.BlockedCalls;
 

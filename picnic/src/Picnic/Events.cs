@@ -12,31 +12,50 @@ namespace Picnic
     //   Events.Subscribe<Messages.Gameplay.StartOfNewHour>(msg => ...);
     public static class Events
     {
-        private static readonly Dictionary<Delegate, Il2CppObjectBase> subscriptions = new Dictionary<Delegate, Il2CppObjectBase>();
+        private sealed class Subscription
+        {
+            public Action<MessageBus> Attach, Detach;
+        }
 
-        // Calls handler every time the game publishes a T. Returns false if the bus doesn't exist yet.
+        private static readonly Dictionary<Delegate, Subscription> subscriptions = new Dictionary<Delegate, Subscription>();
+        private static IntPtr attachedTo;       // the bus all subscriptions are on
+
+        // Calls handler every time the game publishes a T. Works at any time, also from a plugin's Load, when the
+        // game's bus doesn't exist yet. Returns false if handler is already subscribed.
         public static bool Subscribe<T>(Action<T> handler) where T : Il2CppObjectBase
         {
-            var bus = MessageBus.Instance;
-            if (bus == null || handler == null || subscriptions.ContainsKey(handler)) return false;
+            if (handler == null || subscriptions.ContainsKey(handler)) return false;
             Il2CppSystem.Action<T> wrapped = (Action<T>)(msg =>
             {
                 try { handler(msg); }
                 catch (Exception e) { PicnicLog.Error($"Handler for {typeof(T).Name} failed: {e}"); }
             });
-            bus.Subscribe(wrapped);
-            subscriptions[handler] = wrapped;
+            var s = new Subscription { Attach = bus => bus.Subscribe(wrapped), Detach = bus => bus.Unsubscribe(wrapped) };
+            subscriptions[handler] = s;
+            var current = MessageBus.Instance;
+            if (current != null && current.Pointer == attachedTo) s.Attach(current);
             return true;
         }
 
         public static void Unsubscribe<T>(Action<T> handler) where T : Il2CppObjectBase
         {
-            if (handler == null || !subscriptions.TryGetValue(handler, out var wrapped)) return;
+            if (handler == null || !subscriptions.TryGetValue(handler, out var s)) return;
             subscriptions.Remove(handler);
-            MessageBus.Instance?.Unsubscribe(wrapped.Cast<Il2CppSystem.Action<T>>());
+            var current = MessageBus.Instance;
+            if (current != null && current.Pointer == attachedTo) s.Detach(current);
         }
 
         // Sends a message to every subscriber, the game's included.
         public static void Publish<T>(T message) where T : Il2CppObjectBase => MessageBus.Instance?.Publish(message);
+
+        // Called every frame: puts the subscriptions on the bus once there is one, and on a new one if it changes.
+        internal static void Tick()
+        {
+            if (subscriptions.Count == 0) return;
+            var bus = MessageBus.Instance;
+            if (bus == null || bus.Pointer == attachedTo) return;
+            attachedTo = bus.Pointer;
+            foreach (var s in new List<Subscription>(subscriptions.Values)) s.Attach(bus);
+        }
     }
 }

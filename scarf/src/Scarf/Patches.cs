@@ -18,6 +18,14 @@ namespace Scarf
         private static bool Prefix(UIComponents.Layout.Components.Lists.UiList __instance) => !ModsMenu.IgnoreHover(__instance);
     }
 
+    // The menu around the page has keys of its own: 1 and 2 change its tab, others close it. While a text or a key is
+    // being typed none of them may act.
+    [HarmonyPatch(typeof(UIComponents.Layout.Components.UiCanvas), nameof(UIComponents.Layout.Components.UiCanvas.HandleInput))]
+    internal static class CanvasInputPatch
+    {
+        private static bool Prefix() => !ModsMenu.Typing;
+    }
+
     [HarmonyPatch(typeof(SettingsBase), nameof(SettingsBase.HandleInput))]
     internal static class HandleInputPatch
     {

@@ -12,8 +12,9 @@ namespace Picnic
     // everything not overridden).
     //
     // Action names are the game's: on foot (PlayerActions) e.g. Up, Down, Left, Right, Sprint, Walk, Jump, Use,
-    // CallBike, Map, CameraLeft, CameraRight, CameraUp, CameraDown; on the bike (VehicleActions) e.g. Accelerator,
-    // SteerLeft, SteerRight, PitchForwards, PitchBackwards, ModeSwitch. Control.ActionNames lists them all.
+    // CallBike, Map, CameraLeft, CameraRight, CameraUp, CameraDown; on the bike (VehicleActions) e.g.
+    // VehicleAccelerator, SteerLeft, SteerRight, PitchForwards, PitchBackwards, VehicleModeSwitch. Control.ActionNames
+    // lists them all; a name the game doesn't have is reported in the log.
     public static class Control
     {
         private sealed class Hold { public float Value; public int FramesLeft; } // FramesLeft < 0: until released
@@ -33,10 +34,10 @@ namespace Picnic
         }
 
         // Holds an action at a value (buttons: 1 = pressed; axes 0..1) until Release.
-        public static void Press(string action, float value = 1f) { KeepInputActiveInBackground(); holds[action] = new Hold { Value = value, FramesLeft = -1 }; }
+        public static void Press(string action, float value = 1f) { KeepInputActiveInBackground(); CheckName(action); holds[action] = new Hold { Value = value, FramesLeft = -1 }; }
 
         // Presses an action for a few input ticks, like a quick button tap.
-        public static void Tap(string action, int ticks = 3) { KeepInputActiveInBackground(); holds[action] = new Hold { Value = 1f, FramesLeft = ticks }; }
+        public static void Tap(string action, int ticks = 3) { KeepInputActiveInBackground(); CheckName(action); holds[action] = new Hold { Value = 1f, FramesLeft = ticks }; }
 
         public static void Release(string action) => holds.Remove(action);
 
@@ -63,7 +64,7 @@ namespace Picnic
         // On the bike: throttle 0..1, steering -1 (left) .. 1 (right).
         public static void Drive(float throttle, float steer)
         {
-            if (throttle > 0f) Press("Accelerator", Mathf.Clamp01(throttle)); else Release("Accelerator");
+            if (throttle > 0f) Press("VehicleAccelerator", Mathf.Clamp01(throttle)); else Release("VehicleAccelerator");
             Axis("SteerRight", "SteerLeft", steer);
         }
 
@@ -84,6 +85,24 @@ namespace Picnic
                     for (int i = 0; i < actions.Count; i++) yield return $"{set.GetIl2CppType().Name}.{actions[i].Name}";
                 }
             }
+        }
+
+        // A name the game doesn't have would do nothing without a word. (The names are known once there is a player and a
+        // bike; until then nothing is said.)
+        private static readonly HashSet<string> known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static float nextNameCheck;
+
+        private static void CheckName(string action)
+        {
+            if (known.Contains(action) || Time.realtimeSinceStartup < nextNameCheck) return;
+            nextNameCheck = Time.realtimeSinceStartup + 1f;
+            int sets = 0;
+            foreach (var set in Sets())
+            {
+                sets++;
+                for (int i = 0; i < set.Actions.Count; i++) known.Add(set.Actions[i].Name);
+            }
+            if (sets == 2 && known.Add(action)) PicnicLog.Warn($"Control: the game has no action called \"{action}\"");
         }
 
         private static IEnumerable<PlayerActionSet> Sets()
@@ -124,16 +143,14 @@ namespace Picnic
         }
 
         // Hooks are installed on first use (like R2API's lazy SetHooks): mods that never drive input cost nothing.
-        private static Harmony pending;
         public static bool Loaded { get; private set; }
-
-        internal static void Install(Harmony harmony) => pending = harmony;
 
         private static void EnsureHooks()
         {
-            if (Loaded || pending == null) return;
+            var plugin = PicnicPlugin.Instance;
+            if (Loaded || plugin == null) return;
             Loaded = true;
-            try { Patch(pending); }
+            try { Patch(plugin.Harmony); }
             catch (System.Exception e) { PicnicLog.Error("Control input hook failed: " + e.Message); }
         }
 

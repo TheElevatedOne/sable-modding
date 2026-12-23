@@ -20,6 +20,7 @@
 #   --cores LIST      other cores for --slow (comma separated)
 #   --vram MB         other video memory size
 #   --size WxH        resolution (default 1920x1080)
+#   --alongside       start even if another game is running (for tests that measure nothing)
 #   --hz N            refresh rate of the screen the game sees (default 144, 60 with --slow)
 #   --mods "a b"      mods to install (default: picnic glider scarf unmasked)
 #   --probe NAME      also install that mod's probe (glider, scarf, unmasked) or the picnic test driver
@@ -131,7 +132,8 @@ EOF
 game_pid() {
     local p
     for p in $(pgrep -f '^[A-Z]:.*Sable\.exe' || true); do
-        if tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -q "^WINEPREFIX=$RIG/pfx"; then echo "$p"; return 0; fi
+        # (No pipe: with pipefail a grep that is done early makes it fail now and then.)
+        if grep -qz "^WINEPREFIX=$RIG/pfx" "/proc/$p/environ" 2>/dev/null; then echo "$p"; return 0; fi
     done
     return 1
 }
@@ -140,9 +142,10 @@ game_pid() {
 # rig's game, which may be running.
 build_mods() {
     local stage=$RIG/stage m
-    store="$RIG/builds/$(echo "$mods $probe" | tr -s ' ' '_')"
+    # (SABLE_BUILDS: a batch of runs keeps its own builds, see drives.sh.)
+    store="${SABLE_BUILDS:-$RIG/builds}/$(echo "$mods $probe" | tr -s ' ' '_')"
     [ -n "$built" ] && [ -d "$store" ] && return 0
-    mkdir -p "$stage/BepInEx" "$RIG/builds"
+    mkdir -p "$stage/BepInEx" "$(dirname "$store")"
     ln -sfn "$B/core" "$stage/BepInEx/core"; ln -sfn "$B/interop" "$stage/BepInEx/interop"
     rm -rf "${stage:?}/BepInEx/plugins"; mkdir -p "$stage/BepInEx/plugins"
     for m in $mods; do make -s -C "$ROOT/$m" install GAME_DIR="$stage" > "$OUT/build-$m.log" 2>&1 || { grep -m15 'error' "$OUT/build-$m.log"; die "$m does not build"; }; done
@@ -159,7 +162,7 @@ build_mods() {
 
 start() {
     local slow= cores=0,1,2,3 vram= width=1920 height=1080 mods="picnic glider scarf unmasked" probe= mode= slot=-1
-    local save= label=run seconds=900 pad= window= built= sized= sample= perf= refresh=144 args=
+    local save= label=run seconds=900 pad= window= built= sized= sample= perf= refresh=144 args= alongside=
     local -a sets=() game=() env=() boot=() files=()
     while [ $# -gt 0 ]; do
         case $1 in
@@ -181,6 +184,7 @@ start() {
             --hz) refresh=$2; shift ;;
             --window) window=1 ;;
             --built) built=1 ;;
+            --alongside) alongside=1 ;;
             --args) args=$2; shift ;;
             --label) label=$2; shift ;;
             --seconds) seconds=$2; shift ;;
@@ -192,7 +196,7 @@ start() {
     done
     [ -n "$only_build" ] && { build_mods; return 0; }
     [ -f "$RIG/run.pid" ] && die "a run is active; tools/rig.sh stop"
-    pgrep -f 'Solar-Win64-Shipping|^[A-Z]:.*Sable\.exe' >/dev/null && die "a game is running, it would disturb the measurements"
+    [ -z "$alongside" ] && { pgrep 'Solar-Win64' || pgrep -f '^[A-Z]:.*Sable\.exe'; } >/dev/null && die "a game is running, it would disturb the measurements"
     [ -n "$slow" ] && [ -z "$sized" ] && { width=1600; height=900; }
     [ -n "$slow" ] && [ "$refresh" = 144 ] && refresh=60
     [ -n "$slow" ] && [ -z "$vram" ] && vram=4096
@@ -210,6 +214,7 @@ import re, sys
 t = open(sys.argv[1]).read()
 t = re.sub(r"(\[Logging\.Console\].*?\nEnabled = )\w+", r"\1false", t, flags=re.S)
 t = re.sub(r"(\nInstantFlushing = )\w+", r"\1true", t)
+t = re.sub(r"(\[Logging\.Disk\].*?\nLogLevels = )[^\n]*", r"\1All", t, flags=re.S)
 open(sys.argv[1], "w").write(t)
 EOF
     # No run may reach the Steam account. (Steam isn't there either: SteamAppId=0.)
@@ -262,9 +267,22 @@ EOF
         echo $! > "$RIG/run.pid"
     fi
     guard_sound > /dev/null 2>&1 &
+    hands > "$OUT/hands.log" 2>&1 &
     [ -n "$sample" ] && { at_drive "${sample%:*}" && python3 -I "$ROOT/tools/threads.py" "$(game_pid)" "${sample#*:}" "$OUT/threads.txt"; } > /dev/null 2>&1 &
     [ -n "$perf" ] && { at_drive "${perf%:*}" && record_perf "${perf#*:}" run; } > /dev/null 2>&1 &
     return 0
+}
+
+# hands: real keyboard and mouse input for probes: runs xdotool for every line "@x ARGS" they write to their results.
+hands() {
+    local r line
+    r=$(results)
+    while [ -f "$RIG/run.pid" ] && [ ! -f "$r" ]; do sleep 0.5; done
+    [ -f "$r" ] || return 0
+    tail -n +1 -F --pid="$(game_pid || echo 1)" "$r" 2>/dev/null | while read -r line; do
+        line=${line%$'\r'}      # (the probe writes Windows line ends; xdotool would type them)
+        case $line in "@x "*) eval "DISPLAY='$(display 1)' xdotool ${line#@x }" ;; esac
+    done
 }
 
 # at_drive SECONDS: returns SECONDS after the probe started its drive or first phase.
@@ -282,7 +300,9 @@ at_drive() {
 record_perf() {
     local p
     p=$(game_pid) || die "the game is not running"
-    perf record -q -F 1999 -p "$p" -o "$OUT/perf-$2.data" -- sleep "$1" > /dev/null 2>&1
+    # With a copy of the stack in every sample, for the call trees of tools/perf-tree.py.
+    # The clock is the one the game's own timer uses, so that samples can be matched to frames.
+    perf record -q -e cycles:u --clockid monotonic_raw --user-callchains -F 499 --call-graph dwarf,16384 -p "$p" -o "$OUT/perf-$2.data" -- sleep "$1" > /dev/null 2>&1
 }
 
 # Stops the run if the game makes sound after all: the tests run while the computer is in use.
@@ -297,7 +317,7 @@ import json, sys
 for s in json.load(sys.stdin):
     p = s.get("properties", {})
     if "Sable" in p.get("application.name", ""): print(p.get("application.process.id", 0))' 2>/dev/null); do
-            if tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -q "^WINEPREFIX=$RIG/pfx"; then
+            if grep -qz "^WINEPREFIX=$RIG/pfx" "/proc/$p/environ" 2>/dev/null; then
                 echo "the game has a sound stream, run stopped" > "$RIG/sound-guard.txt"
                 stop
                 return 1

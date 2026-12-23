@@ -9,13 +9,15 @@ looking around, testing mods and getting out of a stuck spot. Needs [Picnic](../
 
 | Section | Entries |
 |---|---|
-| Travel | Fast travel to any map destination, visited or not; save a position and return to it; go to the bike; Unstuck (10 m up) |
+| Travel | Fast travel to any map destination, visited or not; travel to a marker on the map; a list of saved positions; go to the bike or the nearest chum egg; Unstuck (10 m up) |
 | Player | No clip and its speed, endless stamina, movement speed, glide speed, air control, gravity, unlock all abilities, unlock the bike |
-| Bike | Bike speed, the game's bike reset, random bike parts |
+| Bike | Bike speed, bring the bike here, the game's bike reset, random bike parts |
+| Looks | Mask, top, trousers, bike front, wings and booster and their paint, found or not |
+| Fishing | Easy fishing, what bites next, land the fish |
 | Items | Give one item by category and name, give all items, unlock all clothing, unlock all bike parts |
 | Quests | Skip the current stage of a quest or finish it. The stage's conversation is played out: its items are given, the ones you hand in are taken, its reward is paid, its doors open. Money is never charged |
 | World | Time of day, day length, freeze the time, game speed, open the start gate, unlock all maps, reveal all map icons |
-| Debug | The developers' FPS counter, hide the HUD, autosave on / off, save now |
+| Debug | The developers' FPS counter, hide the HUD, photo camera without limits, autosave on / off, save now |
 | Overlay | Position, speed, state, time of day and frame rate while playing |
 
 ## Achievements
@@ -31,9 +33,10 @@ Cheating should not hand out Steam achievements. `BepInEx/config/com.elevated.un
 
 ## Status
 
-Version 0.1.0, unreleased. Checked in the game with scripted runs (31 checks): travel, items, quest skipping,
-maps. Not tried by hand yet: riding with a changed bike speed, glide and air control, the hotkeys, Hide the HUD.
-A door that stays shut after a skipped quest stage means its world event did not fire; please report the quest.
+Version 0.1.0, unreleased. A scripted run in the game checks 45 things, all of which pass: money, travel, movement and
+bike speed while riding, gravity, day length, the hotkeys with real key presses, quest skipping, maps, and that Steam
+achievements stay off. The Looks and Fishing sections were only looked at, not tried entry by entry.
+If a door stays shut after a skipped quest stage, please report the quest.
 
 ## Building
 

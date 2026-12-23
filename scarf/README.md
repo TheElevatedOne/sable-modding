@@ -11,6 +11,13 @@ gamepad. Mods can add buttons, live values and key bindings to their page.
 Install it and open Settings: Mods is the last category. Changes are written to the plugin's `.cfg` file at
 once. Nothing else is needed; plugins that know nothing about Scarf are listed too.
 
+- A page with more than nine settings shows its sections first; Back returns to them.
+- **Reset to defaults** at the end of a page puts its settings back to their defaults (press it twice).
+- **Search** at the end of the list of mods: type a part of a setting's name or description, press
+  <kbd>Enter</kbd>, and the matching settings of all mods are shown on one page.
+- Key bindings: select the row, then press the key. <kbd>Esc</kbd> cancels, <kbd>Backspace</kbd> clears it.
+- Texts, and the hex code of a colour: select the row and type. <kbd>Enter</kbd> keeps it, <kbd>Esc</kbd> cancels.
+
 ## For mod authors
 
 Without any code your config entries already appear. To shape the page, depend on Scarf and use `ModSettings`:
@@ -39,16 +46,22 @@ public class MyMod : BasePlugin
 | `Stepper(section, label, description, step, get, set, format)` | A value without limits |
 | `Info(section, label, description, value)` | A read-only value |
 | `Key(section, label, description, get, set)` | A key binding |
-| `Range(entry, min, max, step)`, `Name(entry, label)`, `Hide(entry)` | Change how a config entry is shown |
+| `Text(section, label, description, get, set)` | A text the player types |
+| `Color(section, label, description, get, set)` | A colour: opens a page with red, green, blue, opacity and the hex value |
+| `Range(entry, min, max, step)`, `Name(entry, label)`, `Hide(entry)`, `NeedsRestart(entry)` | Change how a config entry is shown |
 | `Refresh()` | Rebuild the page after its rows changed |
 
-`ModSettings.PageOpened` is raised when a page is shown. `page.Hidden = true` keeps a mod out of the menu.
+`ModSettings.PageOpened` is raised when a page is shown. `page.Hidden = true` keeps a mod out of the menu, and
+`page.OnePage = true` shows a long page in one piece.
+
+With Scarf as a dependency your `Config.Bind` also takes `Color`, `Vector2`, `Vector3`, `Vector4`, `Quaternion` and
+`Rect`, which BepInEx 6 for IL2CPP can't store by itself. They are written as BepInEx 5 writes them.
 
 ## Status
 
-Version 0.1.0, unreleased. Checked in the game with a scripted run: the page opens from the pause menu and the
-title screen, and rows react to the pad. Not tried yet: key binding rows with a real key, mouse clicks on rows
-(hover works). Rows have no sound effects.
+Version 0.1.0, unreleased. A scripted run in the game checks 32 things, all of which pass: every kind of row with the
+pad, typing and key binding with a real keyboard, a click with the real mouse, search, reset, going back, and the
+game's own menu sounds. The page on the title screen is the same one; only opening it is tested there.
 
 ## Building
 

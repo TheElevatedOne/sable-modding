@@ -29,20 +29,28 @@ ship your mod with Picnic as a dependency.
 
 | Class | For |
 |---|---|
-| `Game` | Current state (`CurrentStateName`, `InGameplay`, `IsReady`) and the events `Ready`, `StateChanged`, `GameplayEntered`, `GameplayExited` |
+| `Game` | Current state (`CurrentStateName`, `InGameplay`, `InScene` for a conversation or cutscene, `IsReady`) and the events `Ready`, `StateChanged`, `GameplayEntered`, `GameplayExited` |
 | `Player` | Sable: `Position`, `MovementState`, `Cameras`, `Can` / `Grant` / `Revoke` an ability, `Teleport` |
-| `Bike` | The hoverbike: `Exists`, `Position`, `EngineOn`, `Grounded`, the `Vehicle` itself |
+| `Bike` | The hoverbike: `Position`, `EngineOn`, `Riding`, `Mount`, `Dismount`, `Summon` to Sable's side, the `Vehicle` itself |
+| `Outfit`, `BikeParts` | Every piece of clothing and bike part, found or not: `All`, `Owned`, `Current`, `Wear` / `Fit`, bike `Paint` |
 | `World` | `TimeOfDay`, `Day`, `Wind`, `Weather` |
-| `Inventory`, `Items` | Money and items by object or by name: `Add`, `Remove`, `Count`, `Has`, `CanAfford`; `Items.Find`, `InCategory`, `DisplayName` |
+| `Inventory`, `ItemDb` | Money and items by object or by name: `Add`, `Remove`, `Count`, `Has`, `CanAfford`; `ItemDb.Find`, `InCategory`, `DisplayName` |
+| `Map` | `Markers` (`AddMarker`, `RemoveMarker`), fast travel `Destinations`, the `Nearest` place and its name |
+| `Fishing` | `State`, `Fish`, `Rods`, `NextCatch` decides what bites, `Land` pulls it in |
+| `Chums` | Chum eggs: `Nearby`, `Nearest`, `Carried`, `Delivered` |
+| `Dialogue` | The conversation going on: `Text`, `Choices`, `Choose`, events `Started`, `Line`, `Ended` |
+| `GameEvents` | Plain C# events: `ItemChanged`, `MoneyChanged`, `ClothingFound`, `BikePartFound`, `ChumFound`, `QuestChanged`, `HourPassed`, `FastTravelled`, `PlaceEntered`, `BikeMounted`, `BikeDismounted`, `CutsceneStarted`, `CutsceneEnded` |
+| `GameText` | The game's texts and place names by key, in the player's language |
 | `Quests` | `Find`, `Stages`, `Preview`, `SkipStage`, `ReachStage`, `Complete`. Skipping a stage plays the stage's conversation in a copy of the story and applies what it does (items, money, world events) |
 | `Stats` | The game's named int / float / bool values: `GetInt`, `SetFloat`, `Describe`, ... |
 | `Saves` | Slots: `GetSlots`, `Save`, `Load`, `Delete` |
 | `Achievements` | `Find`, `IsUnlocked`, `Progress`, `Unlock` |
 | `Menus`, `TitleFlow` | Drive the game's menus (`Select`, `Back`, `OpenMap`, `QuitToTitle`, ...) and get from the title screen into a save |
 | `Control` | Hold or tap the game's input actions from code: `Press`, `Tap`, `Move`, `Look`, `Drive` |
-| `Events` | Subscribe to and publish the game's own messages |
+| `PhotoMode` | `Active`, the photo `Screen`, `Unlimited` camera distance |
+| `Events` | Subscribe to and publish any of the game's own messages |
 | `Singletons` | `Get<T>()` for the game's singleton assets |
-| `Cheats` | One-call helpers for testing: `GiveAllItems`, `UnlockBike`, `OpenStartGate`, `FastTravel`, `Travel`, `UnlockAllMaps`, `SaveToDisk`, ... |
+| `Cheats` | One-call helpers for testing: `GiveAllItems`, `UnlockBike`, `OpenStartGate`, `FastTravel`, `Travel`, `TravelToMap`, `UnlockAllMaps`, `SaveToDisk`, ... |
 | `GameSettings` | Re-apply the game's settings |
 
 Hooks are installed the first time the part that needs them is used, so a part nobody calls costs nothing.
@@ -61,11 +69,13 @@ Hooks are installed the first time the part that needs them is used, so a part n
 
 ## Status
 
-Version 0.1.0, unreleased. The API has been run in the game through its self-test and through
-[Unmasked](../unmasked/), which uses most of it. Not covered yet: fishing, bike customisation beyond the three part
-slots, dialogue, map markers. Quest skipping finds the conversation for 144 of the game's 188 stages; world events
-of scenes that are not loaded (doors) are queued and fire when their object appears, which has not been seen in
-play yet.
+Version 0.1.0, unreleased. `tests/TestDriver` plays the game from the title screen through a save and back to the title
+and checks 82 calls on the way: items, clothing, bike parts, map markers, menus, travelling, riding. All of them pass.
+Fishing and `Dialogue` are only read there, not played through.
+
+Quest skipping finds the conversation for 144 of the game's 188 stages; for the others only the stage itself is reached.
+When a skipped stage changes something in a place that isn't loaded, the change waits until you get there. A second test
+does that with the quest "Glide and Seek".
 
 ## Building
 

@@ -21,7 +21,7 @@ namespace Scarf
     // treats it like its own: a copy of the Credits button, a copy of the Credits panel (a UiList), and a game
     // Credits object pointing at that list (all it does is pass input to its list). The rows are copies of the
     // game's own option switches, sliders and buttons.
-    internal sealed class ModsMenu
+    internal sealed partial class ModsMenu
     {
         private const float RowHeight = 50f, HeaderHeight = 46f, DescriptionHeight = 96f, SideMargin = 96f, TopMargin = 30f;
         private const int Rows = 6;
@@ -36,10 +36,10 @@ namespace Scarf
             public OptionSwitchButton Option;
             public SliderButton Slider;
             public UiPressableButton Button;
-            public ModPage Target;          // root rows: the page this opens
             public int Index = -1;
             public float Value = float.NaN;
             public string Text;
+            public string Label;
         }
 
         private SettingsBase screen;
@@ -54,10 +54,7 @@ namespace Scarf
 
         private readonly List<View> views = new List<View>();
         private readonly List<View> selectable = new List<View>();
-        private ModPage page;               // null = the list of mods
-        private int pageVersion = -1;
         private bool built, rebuild, wasShown;
-        private ModPage lastPage;
         private float nextRefresh, swallowUntil;
         private View capturing, lastHighlighted;
         private int keepIndex;
@@ -246,18 +243,19 @@ namespace Scarf
             if (!shown)
             {
                 // Leaving the category goes back to the list of mods.
-                if (wasShown && page != null) { page = null; rebuild = true; }
+                if (wasShown && levels.Count > 1) { levels.RemoveRange(1, levels.Count - 1); keepIndex = levels[0].Index; rebuild = true; }
                 if (rebuild && !list.gameObject.activeInHierarchy) { rebuild = false; Build(); }
                 wasShown = false; capturing = null;
                 return;
             }
             wasShown = true;
-            if (page != null && page.Version != pageVersion && !rebuild) { rebuild = true; keepIndex = list.index; }
+            if (Current.Page != null && Current.Page.Version != Current.Version && !rebuild) { rebuild = true; keepIndex = list.index; }
             if (rebuild)
             {
                 rebuild = false;
                 // Un-highlight first: the list only highlights (and lets its rows take input) when it wasn't already.
-                try { list.OnUnhighlighted(); } catch (Exception e) { ScarfPlugin.Logger.LogError("Unhighlight: " + e); }
+                // Then let it forget its rows, while they still exist.
+                try { list.OnUnhighlighted(); list.ClearListState(); } catch (Exception e) { ScarfPlugin.Logger.LogError("Unhighlight: " + e); }
                 Build();
                 Reopen();
             }
@@ -267,349 +265,33 @@ namespace Scarf
             if (current != lastHighlighted)
             {
                 lastHighlighted = current;
-                description.text = current == null ? (page == null ? "" : page.Summary) : Describe(current);
+                description.text = current == null ? Current.Summary : current.Row?.Description ?? "";
                 ScrollTo(current);
             }
             if (Time.unscaledTime >= nextRefresh) { nextRefresh = Time.unscaledTime + 0.25f; Refresh(); }
         }
 
-        private string Describe(View v) => v.Target != null ? v.Target.Summary : v.Row?.Description ?? "";
+        // A text or a key is being typed on some page, or was a moment ago.
+        internal static bool Typing
+        {
+            get
+            {
+                foreach (var m in Menus.Values)
+                    if (m.capturing != null || Time.unscaledTime < m.swallowUntil) return true;
+                return false;
+            }
+        }
 
         private bool Input(UiPlayerInput input)
         {
             if (!Shown || !split.ListElementSelected) return false;
             if (capturing != null || Time.unscaledTime < swallowUntil) return true;
-            if (page != null && input.InputType == UiPlayerInputType.Back)
+            if (levels.Count > 1 && input.InputType == UiPlayerInputType.Back)
             {
-                if (input.WasPressed) { lastPage = page; page = null; rebuild = true; }
+                if (input.WasPressed) { Sound(UiSfx.Back); Leave(); }
                 return true;
             }
             return false;
-        }
-
-        // ---- rows
-
-        private void Build()
-        {
-            foreach (var v in views) if (v.Go != null) UnityEngine.Object.DestroyImmediate(v.Go);
-            views.Clear(); selectable.Clear();
-            lastHighlighted = null; scroll = 0f;
-            if (layout != null) layout.padding.top = 0;
-
-            if (page == null)
-            {
-                foreach (var p in Discovery.Pages())
-                {
-                    var target = p;
-                    var v = AddButton(new Row { Kind = RowKind.Button, Label = p.Title, Pressed = () => { page = target; rebuild = true; } });
-                    v.Target = p;
-                }
-                pageVersion = -1;
-            }
-            else
-            {
-                pageVersion = page.Version;
-                foreach (var row in Discovery.Rows(page))
-                {
-                    try { Add(row); }
-                    catch (Exception e) { ScarfPlugin.Logger.LogError($"{page.Title}: row {row.Label}: {e}"); }
-                }
-                ModSettings.RaiseOpened(page);
-            }
-            if (description != null) description.text = page == null ? "" : page.Summary;
-        }
-
-        // The list collects and wires its children when it opens; after a rebuild on screen, open it again.
-        private void Reopen()
-        {
-            try
-            {
-                list.ClearListState();
-                int start = Mathf.Clamp(keepIndex, 0, Math.Max(0, selectable.Count - 1));
-                keepIndex = 0;
-                if (page == null && lastPage != null) start = Math.Max(0, selectable.FindIndex(v => v.Target == lastPage));
-                lastPage = null;
-                list.index = start;
-                list.OnOpen();
-                if (split.ListElementSelected) list.OnHighlighted();
-            }
-            catch (Exception e) { ScarfPlugin.Logger.LogError("Reopen: " + e); }
-        }
-
-        private void Add(Row row)
-        {
-            switch (row.Kind)
-            {
-                case RowKind.Header: AddHeader(row); break;
-                case RowKind.Option: AddOption(row); break;
-                case RowKind.Slider: AddSlider(row); break;
-                case RowKind.Step: AddStep(row); break;
-                case RowKind.Button: AddButton(row); break;
-                case RowKind.Info: AddInfo(row); break;
-                case RowKind.Key: AddKey(row); break;
-            }
-        }
-
-        private View NewView(Row row, GameObject template, float height, bool canSelect)
-        {
-            var go = UnityEngine.Object.Instantiate(template, list.transform);
-            go.name = "Mod" + row.Kind;
-            go.SetActive(true);
-            var le = go.GetComponent<LayoutElement>();
-            if (le != null) { le.preferredHeight = height; le.minHeight = height; }
-            var v = new View { Row = row, Go = go, Height = height };
-            views.Add(v);
-            if (canSelect) selectable.Add(v);
-            return v;
-        }
-
-        private void AddHeader(Row row)
-        {
-            var v = NewView(row, NameText(optionTemplate), HeaderHeight, false);
-            var le = v.Go.GetComponent<LayoutElement>() ?? v.Go.AddComponent<LayoutElement>();
-            le.ignoreLayout = false; le.preferredHeight = HeaderHeight; le.minHeight = HeaderHeight;
-            var t = v.Go.GetComponent<TextMeshProUGUI>();
-            t.text = row.Label;
-            t.fontStyle = FontStyles.UpperCase;
-            t.fontSize = 15f;
-            t.enableAutoSizing = false;
-            t.alignment = TextAlignmentOptions.BottomLeft;
-            t.margin = new Vector4(15f, 0f, 0f, 6f);
-            t.color = new Color(0f, 0f, 0f, 0.6f);
-        }
-
-        private void AddOption(Row row)
-        {
-            var v = NewView(row, optionTemplate, RowHeight, true);
-            v.Option = NewOption(v.Go);
-            v.Option.SetName(row.Label);
-            var names = row.Options?.Invoke() ?? OffOn();
-            v.Index = Mathf.Clamp(row.GetIndex(), 0, names.Length - 1);
-            v.Option.InjectOptions(names.Length, names);
-            v.Option.SetInitialValue(v.Index);
-            v.Option.add_onOptionSwitched((Action<int>)(i =>
-            {
-                if (i == v.Index) return;
-                v.Index = i;
-                Safe(row, () => row.SetIndex(i));
-            }));
-        }
-
-        // The value is written as given (the language switch this may be copied from shows it in capitals).
-        private static OptionSwitchButton NewOption(GameObject go)
-        {
-            var option = go.GetComponent<OptionSwitchButton>();
-            option.Initialize();
-            var value = go.transform.Find("SwitchGroup/Text")?.GetComponent<TextMeshProUGUI>();
-            if (value != null) value.fontStyle = FontStyles.Normal;
-            return option;
-        }
-
-        private void AddSlider(Row row)
-        {
-            var v = NewView(row, sliderTemplate, RowHeight, true);
-            v.Slider = v.Go.GetComponent<SliderButton>();
-            v.Slider.Initialize();
-            v.Value = row.Snap(row.GetValue());
-            v.Slider.SetName($"{row.Label}: {row.Show(v.Value)}");
-            float range = Mathf.Max(row.Max - row.Min, 0.0001f);
-            float n = Mathf.Clamp01((v.Value - row.Min) / range);
-            v.Slider.SetInitialValue(n, n);
-            v.Slider.add_onValueChanged((Action<float>)(norm =>
-            {
-                float value = row.Snap(row.Min + Mathf.Clamp01(norm) * range);
-                if (Mathf.Approximately(value, v.Value)) return;
-                v.Value = value;
-                v.Slider.SetName($"{row.Label}: {row.Show(value)}");
-                Safe(row, () => row.SetValue(value));
-            }));
-        }
-
-        // A number without limits: an option switch showing the value, with a neighbour on each side.
-        private void AddStep(Row row)
-        {
-            var v = NewView(row, optionTemplate, RowHeight, true);
-            v.Option = NewOption(v.Go);
-            v.Option.SetName(row.Label);
-            v.Value = row.GetValue();
-            SetStep(v);
-            v.Option.add_onOptionSwitched((Action<int>)(i =>
-            {
-                if (i == v.Index) return;
-                float value = row.Snap(v.Value + (i - v.Index) * row.Step);
-                v.Index = i;
-                if (!Mathf.Approximately(value, v.Value)) { v.Value = value; Safe(row, () => row.SetValue(value)); }
-                v.Text = null;      // re-centre on the next refresh, outside the button's own input handling
-                nextRefresh = 0f;
-            }));
-        }
-
-        private void SetStep(View v)
-        {
-            var row = v.Row;
-            bool atMin = row.HasMin && v.Value <= row.Min, atMax = row.HasMax && v.Value >= row.Max;
-            var names = new List<string>();
-            if (!atMin) names.Add(row.Show(v.Value - row.Step));
-            v.Index = names.Count;
-            names.Add(row.Show(v.Value));
-            if (!atMax) names.Add(row.Show(v.Value + row.Step));
-            v.Option.InjectOptions(names.Count, names.ToArray());
-            v.Option.SetInitialValue(v.Index);
-            v.Text = row.Show(v.Value);
-        }
-
-        private View AddButton(Row row)
-        {
-            var v = NewView(row, buttonTemplate, RowHeight, true);
-            v.Button = v.Go.GetComponent<UiPressableButton>();
-            v.Button.Initialize();
-            v.Button.SetName(row.Label);
-            if (row.Pressed != null)
-                v.Button.add_OnReleased((Action<UiPressableButton>)(_ =>
-                {
-                    if (Time.unscaledTime < swallowUntil) return;
-                    Safe(row, row.Pressed);
-                }));
-            return v;
-        }
-
-        private void AddInfo(Row row)
-        {
-            var v = AddButton(row);
-            v.Text = Safe(row, row.Text, "");
-            v.Button.SetName($"{row.Label}: {v.Text}");
-        }
-
-        private void AddKey(Row row)
-        {
-            View v = null;
-            var press = new Row { Kind = RowKind.Key, Label = row.Label, Description = row.Description, Pressed = () => { capturing = v; v.Button.SetName($"{row.Label}: press a key (Esc cancels, Backspace clears)"); } };
-            v = AddButton(press);
-            v.Row = row;
-            v.Text = KeyName(row.GetKey());
-            v.Button.SetName($"{row.Label}: {v.Text}");
-        }
-
-        private static string KeyName(KeyCode k) => k == KeyCode.None ? "not set" : k.ToString();
-
-        private void Capture()
-        {
-            var v = capturing;
-            KeyCode found = KeyCode.None;
-            bool done = false;
-            if (UnityEngine.Input.GetKeyDown(KeyCode.Escape)) done = true;
-            else if (UnityEngine.Input.GetKeyDown(KeyCode.Backspace)) { done = true; Safe(v.Row, () => v.Row.SetKey(KeyCode.None)); }
-            else if (UnityEngine.Input.anyKeyDown)
-                foreach (KeyCode k in KeyCodes)
-                    if (k != KeyCode.None && (int)k < (int)KeyCode.Mouse0 && UnityEngine.Input.GetKeyDown(k)) { found = k; break; }
-            if (found != KeyCode.None) { done = true; Safe(v.Row, () => v.Row.SetKey(found)); }
-            if (!done) return;
-            capturing = null;
-            swallowUntil = Time.unscaledTime + 0.3f;
-            v.Text = KeyName(Safe(v.Row, v.Row.GetKey, KeyCode.None));
-            v.Button.SetName($"{v.Row.Label}: {v.Text}");
-        }
-
-        private static readonly KeyCode[] KeyCodes = (KeyCode[])Enum.GetValues(typeof(KeyCode));
-
-        // Values changed elsewhere (the mod itself, another screen) and live Info rows.
-        private void Refresh()
-        {
-            foreach (var v in views)
-            {
-                var row = v.Row;
-                if (row == null || v.Go == null) continue;
-                switch (row.Kind)
-                {
-                    case RowKind.Option:
-                        int i = Safe(row, row.GetIndex, v.Index);
-                        if (i != v.Index && i >= 0 && i < v.Option.count) { v.Index = i; v.Option.SetInitialValue(i); }
-                        break;
-                    case RowKind.Slider:
-                        float value = row.Snap(Safe(row, row.GetValue, v.Value));
-                        if (!Mathf.Approximately(value, v.Value) && !v.Slider.pressedDown)
-                        {
-                            v.Value = value;
-                            v.Slider.SetName($"{row.Label}: {row.Show(value)}");
-                            float n = Mathf.Clamp01((value - row.Min) / Mathf.Max(row.Max - row.Min, 0.0001f));
-                            v.Slider.SetInitialValue(n, n);
-                        }
-                        break;
-                    case RowKind.Step:
-                        float now = Safe(row, row.GetValue, v.Value);
-                        if (v.Text == null || !Mathf.Approximately(now, v.Value)) { v.Value = now; SetStep(v); }
-                        break;
-                    case RowKind.Info:
-                        string text = Safe(row, row.Text, v.Text);
-                        if (text != v.Text) { v.Text = text; v.Button.SetName($"{row.Label}: {text}"); }
-                        break;
-                    case RowKind.Key:
-                        if (v == capturing) break;
-                        string key = KeyName(Safe(row, row.GetKey, KeyCode.None));
-                        if (key != v.Text) { v.Text = key; v.Button.SetName($"{row.Label}: {key}"); }
-                        break;
-                }
-            }
-        }
-
-        // Keeps the highlighted row (and the header above it) inside the list's window.
-        private void ScrollTo(View target)
-        {
-            if (target == null || layout == null) return;
-            float top = 0f, y = 0f, height = target.Height;
-            for (int i = 0; i < views.Count; i++)
-            {
-                if (views[i] == target)
-                {
-                    top = y;
-                    if (i > 0 && views[i - 1].Row?.Kind == RowKind.Header) { top -= views[i - 1].Height; height += views[i - 1].Height; }
-                    break;
-                }
-                y += views[i].Height;
-            }
-            float window = listRect.rect.height;
-            if (window <= 0f) return;
-            float wanted = scroll;
-            if (top < wanted) wanted = top;
-            if (top + height > wanted + window) wanted = top + height - window;
-            if (Mathf.Approximately(wanted, scroll)) return;
-            scroll = wanted;
-            layout.padding.top = -Mathf.RoundToInt(scroll);
-            LayoutRebuilder.MarkLayoutForRebuild(listRect);
-        }
-
-        private string[] OffOn()
-        {
-            string off = "Off", on = "On";
-            try
-            {
-                var tp = screen.textProvider;
-                if (tp != null) { off = tp.SettingsScreen_ControlSettings_SwitchOptions_Off_Name ?? off; on = tp.SettingsScreen_ControlSettings_SwitchOptions_On_Name ?? on; }
-            }
-            catch { }
-            return new[] { off, on };
-        }
-
-        private static void Safe(Row row, Action action)
-        {
-            try { action(); }
-            catch (Exception e) { ScarfPlugin.Logger.LogError($"{row.Label}: {e}"); }
-        }
-
-        private static T Safe<T>(Row row, Func<T> get, T fallback)
-        {
-            try { return get(); }
-            catch (Exception e) { ScarfPlugin.Logger.LogError($"{row.Label}: {e}"); return fallback; }
-        }
-
-        // ---- for the probe
-
-        internal static string DebugState()
-        {
-            var sb = new System.Text.StringBuilder();
-            foreach (var m in Menus.Values)
-                sb.Append($"[{m.screen?.name}: category={m.category} shown={m.Shown} page={(m.page == null ? "(mods)" : m.page.Title)} views={m.views.Count} selectable={m.selectable.Count} listChildren={m.list?.children?.Count ?? -1} listIndex={m.list?.index} settings={m.screen?.currentSettings?.Count} scroll={m.scroll} desc=\"{m.description?.text}\"] ");
-            return sb.ToString();
         }
     }
 }

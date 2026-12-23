@@ -5,6 +5,7 @@
 main() {
     cd "$(dirname "$0")/.." || exit 1
     local runs=() opts=() i j r
+    export SABLE_BUILDS=$PWD/.rig/builds/batch-$$
     for ((i = 1; i < $#; i += 2)); do
         j=$((i + 1))
         eval "opts=(${!j})"
@@ -20,6 +21,7 @@ main() {
             runs+=("$(readlink -f .rig/last)")
         done
     done
+    rm -rf "${SABLE_BUILDS:?}"
     python3 -I tools/frames.py "${runs[@]}" --from 15
     for r in "${runs[@]}"; do echo "$(basename "$r")"; head -4 "$r/threads.txt"; tail -2 "$r/threads.txt"; done
 }
