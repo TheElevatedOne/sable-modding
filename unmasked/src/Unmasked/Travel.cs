@@ -62,24 +62,23 @@ namespace Unmasked
         {
             if (names.Length == 0)
             {
-                try { names = Cheats.FastTravelDestinations.Distinct().OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray(); }
+                try
+                {
+                    // By the names on the map. Several of the game's assets can stand for one place.
+                    var all = new List<(string Name, string Label, Vector3 At)>();
+                    foreach (var p in Cheats.FastTravelPoints)
+                    {
+                        string name = p.name.Trim(), label = Map.NameOf(p) ?? name;
+                        if (!all.Exists(o => o.Name == name || (o.Label == label && Vector3.Distance(o.At, p.PlayerFastTravelPosition) < 100f)))
+                            all.Add((name, label, p.PlayerFastTravelPosition));
+                    }
+                    all = all.OrderBy(o => o.Label, StringComparer.CurrentCultureIgnoreCase).ToList();
+                    names = all.Select(o => o.Name).ToArray();
+                    labels = all.Select((o, i) => all.Take(i).Count(x => x.Label == o.Label) is > 0 and var n ? $"{o.Label} ({n + 1})" : o.Label).ToArray();
+                }
                 catch (Exception e) { UnmaskedPlugin.Logger.LogError(e); }
-                labels = names.Select(Words).ToArray();
             }
             return labels.Length > 0 ? labels : new[] { "(load a save first)" };
-        }
-
-        // "BeetleCliffs_Destination" -> "Beetle cliffs".
-        private static string Words(string name)
-        {
-            var sb = new System.Text.StringBuilder();
-            string n = name.Replace("_Destination", "").Replace("Destination", "").Replace('_', ' ').Trim();
-            for (int i = 0; i < n.Length; i++)
-            {
-                if (i > 0 && char.IsUpper(n[i]) && char.IsLower(n[i - 1])) sb.Append(' ');
-                sb.Append(i > 0 && char.IsUpper(n[i]) && (char.IsLower(n[i - 1]) || n[i - 1] == ' ') && i + 1 < n.Length && char.IsLower(n[i + 1]) ? char.ToLowerInvariant(n[i]) : n[i]);
-            }
-            return sb.Length > 0 ? sb.ToString() : name;
         }
 
         // Saved positions: "x y z name" separated by semicolons.

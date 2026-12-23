@@ -250,7 +250,9 @@ namespace UnmaskedProbe
             {
                 home = Player.Position;
                 var points = Cheats.FastTravelPoints.OrderBy(d => d.name).ToList();
-                Log($"  {points.Count} destinations: {string.Join(", ", points.Take(12).Select(d => d.name.Trim()))}...");
+                var called = points.Select(d => Map.NameOf(d) ?? "?").ToArray();
+                Log($"  {points.Count} destinations: {string.Join(", ", called)}");
+                Check("destinations have proper names", called.All(n => n.Length > 1 && !n.EndsWith("icon", StringComparison.OrdinalIgnoreCase) && !n.Contains("_")));
                 var far = points.OrderByDescending(d => (d.PlayerFastTravelPosition - home).magnitude).FirstOrDefault();
                 if (far == null) { Check("destinations exist", false); return; }
                 target = far.PlayerFastTravelPosition;

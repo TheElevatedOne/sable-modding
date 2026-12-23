@@ -33,7 +33,7 @@ Cheating should not hand out Steam achievements. `BepInEx/config/com.elevated.un
 
 ## Status
 
-Version 0.1.0, unreleased. A scripted run in the game checks 45 things, all of which pass: money, travel, movement and
+Version 0.1.0, unreleased. A scripted run in the game checks 46 things, all of which pass: money, travel, movement and
 bike speed while riding, gravity, day length, the hotkeys with real key presses, quest skipping, maps, and that Steam
 achievements stay off. The Looks and Fishing sections were only looked at, not tried entry by entry.
 If a door stays shut after a skipped quest stage, please report the quest.

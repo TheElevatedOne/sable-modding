@@ -18,11 +18,11 @@ namespace Picnic
         public static string Place(string key) => Look(key, p => p.GetLocationNameData(key));
 
         // Makes the name of one of the game's assets readable, for things that have no text of their own:
-        // "AtomicCorePaletteData" -> "Atomic Core", "atomic_heart map icon" -> "Atomic heart".
+        // "AtomicCorePaletteData" -> "Atomic Core", "AtomicHeartMapIcon" -> "Atomic Heart".
         public static string Readable(string assetName)
         {
             if (string.IsNullOrEmpty(assetName)) return assetName;
-            string s = Regex.Replace(assetName, @"\s*(PaletteData|Palette|Data|map icon|\(Clone\))\s*$", "", RegexOptions.IgnoreCase);
+            string s = Regex.Replace(assetName, @"\s*(PaletteData|Palette|Data|map ?icon|Destination|\(Clone\))\s*$", "", RegexOptions.IgnoreCase);
             s = Regex.Replace(s.Replace('_', ' '), "(?<=[a-z0-9])(?=[A-Z])", " ");
             s = Regex.Replace(s, @"\s+", " ").Trim();
             return s.Length == 0 ? assetName : char.ToUpperInvariant(s[0]) + s.Substring(1);
