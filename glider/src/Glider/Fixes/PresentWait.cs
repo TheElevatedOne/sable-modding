@@ -29,11 +29,11 @@ namespace Glider.Fixes
         public override string Name => "RunAheadOfPresent";
         public override string Description =>
             "Let the main thread start the next frame while the previous one is still being presented (Unity engine patch, D3D11 only).";
-        public override bool EnabledByDefault => true;
+        public override string Status => installed ? $"{ExtraFrames} frame(s) ahead" : State;
 
-        public static string Status = "not installed";
+        public static string State = "not installed";
 
-        // Frames the main thread may run further ahead. Only ever raised while the game runs.
+        // Frames the main thread may run further ahead.
         public static volatile int ExtraFrames;
         public static volatile bool Measure;            // time the wait (two Stopwatch reads per frame)
         public static long Calls, TicksSemaphore;       // since the last ResetStats (Stopwatch ticks)
@@ -69,20 +69,26 @@ namespace Glider.Fixes
         protected override void BindSettings(BepInEx.Configuration.ConfigFile config)
         {
             extraFrames = config.Bind(Category, "RunAheadFrames", 1, "Frames the main thread may run further ahead (1-2). One is enough; each adds one frame of input delay at most.");
+            extraFrames.SettingChanged += (_, __) => { if (installed && Running) ExtraFrames = Wanted; };
         }
 
         protected internal override void Apply(GliderPlugin plugin)
         {
-            GliderDriver.OnUpdate(() =>
+            GliderDriver.OnUpdate(this, () =>
             {
-                if (tried) return;
-                // Once gameplay is up: nothing to gain on the title screen.
-                if (Time.frameCount % 60 != 0 || UnityEngine.Object.FindObjectOfType<SableCharacterController>() == null) return;
-                tried = true; // once, from the main thread
-                try { if (Install()) ExtraFrames = Math.Clamp(extraFrames.Value, 1, 2); }
-                catch (Exception e) { Status = "failed: " + e.Message; }
-                plugin.Log.LogInfo("PresentWait: " + Status);
+                // Once, from the main thread, when gameplay is up: nothing to gain on the title screen.
+                if (tried || SableGameManager.MainCharacter == null) return;
+                tried = true;
+                if (Install()) ExtraFrames = Wanted;
+                plugin.Log.LogInfo("RunAheadOfPresent: " + State);
             });
+        }
+
+        private int Wanted => Math.Clamp(extraFrames.Value, 1, 2);
+
+        protected override void Switched(bool on)
+        {
+            if (installed) ExtraFrames = on ? Wanted : 0;
         }
 
         // Main thread only. Safe to call again.
@@ -90,25 +96,32 @@ namespace Glider.Fixes
         {
             if (installed) return true;
             IntPtr mod = GetModuleHandleW("UnityPlayer.dll");
-            if (mod == IntPtr.Zero) { Status = "UnityPlayer.dll not found"; return false; }
+            if (mod == IntPtr.Zero) { State = "UnityPlayer.dll not found"; return false; }
+            try
+            {
+                Native.EnginePatch.Function(RvaGetGfxDevice, 8, 0x2e797fc4fbc80c8);
+                Native.EnginePatch.Function(RvaWait, 0x20, 0x6493819974f690dc);
+                Native.EnginePatch.Function(RvaSemRelease, 0x10, 0x573c5f319eec4753);
+            }
+            catch (InvalidOperationException e) { State = e.Message; return false; }
             var client = ((delegate* unmanaged<IntPtr>)(mod + RvaGetGfxDevice))();
-            if (client == IntPtr.Zero) { Status = "no gfx device"; return false; }
-            if (Marshal.ReadIntPtr(Marshal.ReadIntPtr(client) + SlotWaitTimestamp) != mod + RvaClientThunk) { Status = "not the threaded D3D11 client device of this Unity build"; return false; }
+            if (client == IntPtr.Zero) { State = "no gfx device"; return false; }
+            if (Marshal.ReadIntPtr(Marshal.ReadIntPtr(client) + SlotWaitTimestamp) != mod + RvaClientThunk) { State = "not the threaded D3D11 client device of this Unity build"; return false; }
             var real = Marshal.ReadIntPtr(client + RealDeviceOffset);
             var vtable = Marshal.ReadIntPtr(real);
             if (Marshal.ReadIntPtr(vtable + SlotWaitTimestamp) != mod + RvaWaitTimestamp || Marshal.ReadIntPtr(vtable + SlotWait) != mod + RvaWait)
-            { Status = "unexpected D3D11 wait methods"; return false; }
+            { State = "unexpected D3D11 wait methods"; return false; }
             var screen = Marshal.ReadIntPtr(mod + RvaScreenManager);
-            if (screen != IntPtr.Zero && Marshal.ReadByte(screen + OffWaitable) != 0) { Status = "waitable swap chain in use: nothing to do"; return false; }
+            if (screen != IntPtr.Zero && Marshal.ReadByte(screen + OffWaitable) != 0) { State = "waitable swap chain in use: nothing to do"; return false; }
             origWait = (delegate* unmanaged<IntPtr, void>)(mod + RvaWait);
             semRelease = (delegate* unmanaged<IntPtr, uint, void>)(mod + RvaSemRelease);
             device = real;
             IntPtr slot = vtable + SlotWait;
-            if (!VirtualProtect(slot, (UIntPtr)8, 0x04, out uint old)) { Status = "VirtualProtect failed"; return false; }
+            if (!VirtualProtect(slot, (UIntPtr)8, 0x04, out uint old)) { State = "VirtualProtect failed"; return false; }
             Marshal.WriteIntPtr(slot, (IntPtr)(delegate* unmanaged<IntPtr, void>)&HookWait);
             VirtualProtect(slot, (UIntPtr)8, old, out _);
             installed = true;
-            Status = "installed";
+            State = "installed";
             return true;
         }
 
@@ -120,6 +133,8 @@ namespace Glider.Fixes
             {
                 int want = ExtraFrames;
                 if (want > extraNow) { semRelease(Marshal.ReadIntPtr(self + OffSemaphore), (uint)(want - extraNow)); extraNow = want; }
+                // Taking a token back is one more wait: for the frame that is still on its way.
+                for (; want < extraNow; extraNow--) origWait(self);
             }
             origWait(self);
             if (Measure) { TicksSemaphore += Stopwatch.GetTimestamp() - t0; Calls++; }

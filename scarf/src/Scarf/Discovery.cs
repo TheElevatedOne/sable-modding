@@ -105,7 +105,12 @@ namespace Scarf
                     row.Kind = RowKind.Step;
                     float d = Mathf.Abs(Convert.ToSingle(entry.DefaultValue));
                     row.Step = whole ? (d >= 1000f ? 100f : d >= 100f ? 10f : 1f) : NiceStep(Mathf.Max(d, 1f) / 20f);
+                    // What the type itself can hold; the larger ones have no limit that anybody would step to.
                     if (type.Name.StartsWith("U") || type == typeof(byte)) { row.HasMin = true; row.Min = 0f; }
+                    if (type == typeof(byte)) { row.HasMax = true; row.Max = byte.MaxValue; }
+                    else if (type == typeof(ushort)) { row.HasMax = true; row.Max = ushort.MaxValue; }
+                    else if (type == typeof(sbyte)) { row.HasMin = row.HasMax = true; row.Min = sbyte.MinValue; row.Max = sbyte.MaxValue; }
+                    else if (type == typeof(short)) { row.HasMin = row.HasMax = true; row.Min = short.MinValue; row.Max = short.MaxValue; }
                 }
             }
             else if (type == typeof(Color))

@@ -63,6 +63,8 @@ namespace GliderProbe
             if (now < inputStart) return;
             QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1;
             float t = now - inputStart;
+            if (replayFrame == 0) { replayFrame = Time.frameCount; FixCosts(1); }
+            if (PicturesUpdate(t)) return;
             bool driving = Player.MovementState == "DrivingState";
             if (driving) drove = true;
             // The recording ends on foot, shortly after the ride: that part can't be repeated by time.
@@ -96,12 +98,15 @@ namespace GliderProbe
         }
 
         private bool drove;
+        private int replayFrame;
 
         private void FinishReplay()
         {
             inputDone = true;
             SendPadFull(new InRow(), 0f);
             Log("input replay done");
+            Log("  " + FixStatus());
+            Log("  cost of each fix, ms per frame: " + FixCosts(Time.frameCount - replayFrame));
             if (Lean) { WriteLean(); Log("DONE"); }
             quitting = true; quitStepAt = Time.realtimeSinceStartup + 1f;
         }

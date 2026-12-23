@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -8,23 +9,40 @@ namespace Glider
         // Every optimization, in apply order. Add new ones here.
         private static readonly List<Optimization> all = new List<Optimization>
         {
-            new Glider.Fixes.StreamingBudget(),
-            new Glider.Fixes.StreamingFrameCap(),
-            new Glider.Fixes.PhysicsRate(),
-            new Glider.Fixes.DistantColliders(),
-            new Glider.Fixes.SleepingTriggers(),
-            new Glider.Fixes.MeshMerge(),
-            new Glider.Fixes.AnimatorSleep(),
-            new Glider.Fixes.PresentWait(),
+            new Fixes.JobWorkers(),
+            new Fixes.StreamingBudget(),
+            new Fixes.StreamingFrameCap(),
+            new Fixes.SceneSearch(),
+            new Fixes.PathLoading(),
+            new Fixes.PhysicsRate(),
+            new Fixes.DistantColliders(),
+            new Fixes.IdleTriggers(),
+            new Fixes.ShakeSkip(),
+            new Fixes.FarTurning(),
+            new Fixes.InstancerSkip(),
+            new Fixes.TinyThings(),
+            new Fixes.NpcChecks(),
+            new Fixes.AnimatorSleep(),
+            new Fixes.ClothSleep(),
+            new Fixes.ParticlePause(),
+            new Fixes.MoveLookup(),
+            new Fixes.GarbagePace(),
+            new Fixes.SoundRange(),
+            new Fixes.MouseRest(),
+            new Fixes.PresentWait(),
+            new Fixes.ShadowMap(),
         };
 
-        internal static int Count => all.Count;
-        internal static int EnabledCount => all.Count(o => o.Applied);
+        internal static IReadOnlyList<Optimization> All => all;
+        internal static int RunningCount => all.Count(o => o.Running);
+
+        internal static Optimization Find(string name) =>
+            all.Find(o => string.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase) || string.Equals(o.GetType().Name, name, StringComparison.OrdinalIgnoreCase));
 
         internal static void LoadAll(GliderPlugin plugin)
         {
-            foreach (var o in all) o.Bind(plugin.Config);
-            foreach (var o in all) o.TryApply(plugin);
+            foreach (var o in all) o.Bind(plugin);
+            foreach (var o in all) o.Switch(o.Enabled.Value);
         }
     }
 }

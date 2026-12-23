@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using BepInEx.Configuration;
 using HarmonyLib;
 using UnityEngine;
@@ -19,9 +20,12 @@ namespace Glider.Fixes
             "Run physics at most PhysicsMaxRate times per second instead of once every rendered frame (experimental).";
         public override bool EnabledByDefault => false;
 
+        public override string Status => $"{1f / Mathf.Max(0.001f, Time.fixedDeltaTime):0} steps per second";
+
         private static ConfigEntry<float> maxRate;
-        public static bool Active = true;
-        private static float nextInterpCheck;
+        private static bool on;
+        private float nextCheck;
+        private readonly List<Rigidbody> smoothed = new List<Rigidbody>();
 
         protected override void BindSettings(ConfigFile config)
         {
@@ -32,27 +36,42 @@ namespace Glider.Fixes
         {
             var m = AccessTools.Method(typeof(PhysicsTimeStep._UpdateEndOfFrame_d__8), "MoveNext");
             plugin.Harmony.Patch(m, postfix: new HarmonyMethod(typeof(PhysicsRate), nameof(Postfix)));
-            GliderDriver.OnUpdate(Interpolate);
+            GliderDriver.OnUpdate(this, Interpolate);
+        }
+
+        protected override void Switched(bool on)
+        {
+            PhysicsRate.on = on;
+            if (on) return;
+            foreach (var rb in smoothed) if (rb != null) rb.interpolation = RigidbodyInterpolation.None;
+            smoothed.Clear();
         }
 
         // Runs right after the game set fixedDeltaTime for the next frame.
         private static void Postfix()
         {
-            if (!Active || maxRate.Value <= 0f) return;
+            if (!on || maxRate.Value <= 0f) return;
             float dt = Time.fixedDeltaTime, min = 1f / maxRate.Value;
             if (dt <= 0f || dt >= min) return;
             int n = Mathf.Max(1, Mathf.FloorToInt(min / dt + 0.5f));
             Time.fixedDeltaTime = Mathf.Min(dt * n, 0.05f);
         }
 
-        private static void Interpolate()
+        private void Interpolate()
         {
-            if (!Active || Time.realtimeSinceStartup < nextInterpCheck) return;
-            nextInterpCheck = Time.realtimeSinceStartup + 2f;
-            var main = SableGameManager.MainVehicle;
-            if (main != null) { var rb = main.GetComponent<Rigidbody>(); if (rb != null && rb.interpolation == RigidbodyInterpolation.None) rb.interpolation = RigidbodyInterpolation.Interpolate; }
-            var player = Object.FindObjectOfType<SableCharacterController>();
-            if (player != null) { var rb = player.GetComponent<Rigidbody>(); if (rb != null && rb.interpolation == RigidbodyInterpolation.None) rb.interpolation = RigidbodyInterpolation.Interpolate; }
+            float now = Engine.Now;
+            if (now < nextCheck) return;
+            nextCheck = now + 2f;
+            Smooth(SableGameManager.MainVehicle);
+            Smooth(SableGameManager.MainCharacter);
+        }
+
+        private void Smooth(Component of)
+        {
+            var rb = of != null ? of.GetComponent<Rigidbody>() : null;
+            if (rb == null || rb.interpolation != RigidbodyInterpolation.None) return;
+            rb.interpolation = RigidbodyInterpolation.Interpolate;
+            smoothed.Add(rb);
         }
     }
 }

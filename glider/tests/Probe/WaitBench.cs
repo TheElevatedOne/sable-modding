@@ -17,7 +17,7 @@ namespace GliderProbe
         private void PlanRes(bool fix)
         {
             float T() => Time.realtimeSinceStartup - phaseStart;
-            if (fix) { Log("res: PresentWait " + (PresentWait.Install() ? "installed" : PresentWait.Status)); PresentWait.ExtraFrames = 1; }
+            if (fix) { Log("res: PresentWait " + (PresentWait.Install() ? "installed" : PresentWait.State)); PresentWait.ExtraFrames = 1; }
             int rw = Screen.width, rh = Screen.height; var mode = Screen.fullScreenMode;
             Log($"res: start {rw}x{rh} {mode}, fix={fix}");
             (int w, int h, FullScreenMode m)[] steps = { (1600, 900, FullScreenMode.Windowed), (rw, rh, mode), (1280, 720, FullScreenMode.Windowed), (rw, rh, mode) };
@@ -36,14 +36,13 @@ namespace GliderProbe
         private void PlanWait()
         {
             float T() => Time.realtimeSinceStartup - phaseStart;
-            if (!PresentWait.Install()) { Log("wait: PresentWait not installed: " + PresentWait.Status); }
-            Log($"wait: {PresentWait.Status}, maxQueuedFrames={QualitySettings.maxQueuedFrames}, {Screen.width}x{Screen.height} {Screen.fullScreenMode}");
+            if (!PresentWait.Install()) { Log("wait: PresentWait not installed: " + PresentWait.State); }
+            Log($"wait: {PresentWait.State}, maxQueuedFrames={QualitySettings.maxQueuedFrames}, {Screen.width}x{Screen.height} {Screen.fullScreenMode}");
             long w0 = 0, p0 = 0, t0 = 0; int ahead = 0, aheadMax = 0, samples = 0;
-            // extra only goes up: PresentWait never takes frames back.
             void Set(int extra)
             {
                 QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1;
-                if (extra > PresentWait.ExtraFrames) PresentWait.ExtraFrames = extra;
+                PresentWait.ExtraFrames = extra;
                 PresentWait.Measure = true;
                 if (PresentWait.Counters(out long w, out long p))
                 {

@@ -8,12 +8,15 @@ Four [BepInEx 6](https://builds.bepinex.dev/projects/bepinex_be) plugins for [Sa
 | Mod | What it is | Needs |
 |---|---|---|
 | [Picnic](picnic/) | Library for other mods: the game's own systems (player, bike, quests, items, saves, menus) behind plain calls | - |
-| [Glider](glider/) | Performance: fewer idle scripts, animators and colliders, merged scenery, streaming that stays in its budget | - |
-| [Scarf](scarf/) | A **Mods** page in the game's settings where every plugin's options can be changed with the pad | - |
-| [Unmasked](unmasked/) | Debug and cheat page: travel, items, quests, time of day, no clip | Picnic, Scarf |
+| [Glider](glider/) | Performance: more than three times the frame rate, on slow and fast PCs. What nobody can see rests, what is too small to be seen isn't drawn, streaming stays in its budget | - |
+| [Scarf](scarf/) | A **Mods** page in the game's settings where every plugin's options can be changed with pad, keys or mouse | - |
+| [Unmasked](unmasked/) | Debug and cheat page: travel, items, quests, clothes and bike parts, fishing, time of day, no clip | Picnic, Scarf |
 
-All four are version 0.1.0 and unreleased. `tools/` holds the scripts used to run the game unattended while
-developing (probes, input replay, muting).
+All four are version 0.1.0 and unreleased.
+
+`tools/` holds what is needed to test them without a person at the computer: `rig.sh` runs a private copy of the game
+offscreen, with its own save and without Steam or sound; `drives.sh` rides a recorded route in it and compares frame
+times; `perf-tree.py` turns a `perf` recording of the Wine game into call trees; `decompile.sh` reads the game's code.
 
 ## Building
 

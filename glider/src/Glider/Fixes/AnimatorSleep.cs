@@ -1,141 +1,210 @@
+using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using BepInEx.Configuration;
+using Glider.Native;
 using UnityEngine;
-using UnityEngine.Playables;
 
 namespace Glider.Fixes
 {
-    // The open world keeps ~1000 Animators enabled (birds, plants, props, machines...), of which only a few dozen
-    // are on screen. Unity still builds and walks every Animator's playable graph each frame on the job workers
-    // (PreOrderPlayableTraverser::Traverse was the hottest function in the whole process), and the main thread
-    // waits for those jobs. Disabling the invisible ones in a test cut ~0.9 ms per frame (117 -> 131 fps).
+    // The world has ~1000 active Animators, nearly all set to AlwaysAnimate, so Unity evaluates every one of them
+    // every frame even when nothing they move is on screen (~1 ms per frame).
     //
-    // Fix: Animators of objects that are neither visible nor near the camera are put to sleep (disabled, keeping
-    // their state) and woken the moment they become visible or the camera comes close. Sable, her bike and every
-    // Animator wake up while a cutscene (PlayableDirector) plays.
+    // Fix: Animators whose renderers are all off screen and far from the camera are switched off; they are switched
+    // back on when they come close or into view. The state they were in is kept. In view but no more than a dot counts
+    // as off screen: a bird a kilometre away flies on, only its wings don't flap.
+    //
+    // With the animation rest the scripts that work on its result: hair and straps (DynamicBone), inverse kinematics, and
+    // the search for footsteps in it.
     public sealed class AnimatorSleep : Optimization
     {
         public override string Category => "Animation";
         public override string Name => "SleepInvisibleAnimators";
         public override string Description =>
             "Pause Animators of objects that are off screen and far from the camera (the game runs ~1000 of them every frame).";
+        public override string Status => $"{sleeping} of {entries.Count} asleep";
 
-        private ConfigEntry<float> wakeDistance;
-
-        public static bool Active = true;
-        // Test switch: keep the Animator's state (and playable graph) alive while asleep.
-        public static bool KeepState = true;
-        public static int Sleeping, Tracked;
+        private ConfigEntry<float> wakeDistance, smallest;
 
         private sealed class Entry
         {
             public Animator Animator;
-            public int Id;
+            public GameObject Object;
+            public Transform Transform;
             public Renderer[] Renderers;
-            public bool SleptByUs;
+            public IntPtr[] RendererPtrs;       // the script objects of the renderers (see Engine)
+            public IntPtr Ptr, ObjectPtr, TransformPtr;
+            public int Id;
+            public bool Asleep;                 // switched off by Glider
+            public Behaviour[] Followers;       // scripts that work on the animated bones
+            public bool[] Resting;              // which of them Glider switched off
+            public Character Walker;            // whose steps are looked for in the animation, or null
+            public bool Silenced;
         }
+
+        // Longest time per frame for waking, resting and looking at new ones: a crowd that comes into view at once takes
+        // a few frames to wake instead of stopping one.
+        private static readonly long Budget = Stopwatch.Frequency / 1500;
 
         private readonly List<Entry> entries = new List<Entry>();
         private readonly HashSet<int> known = new HashSet<int>();
-        private readonly List<PlayableDirector> directors = new List<PlayableDirector>();
-        private float nextDiscover, nextDirectorCheck;
-        private int lastSceneCount = -1;
-        private int cursor, skipped, lastSkipped = -1;
-        private bool cutscene;
-        private GliderPlugin plugin;
+        private readonly Queue<Animator> found = new Queue<Animator>();
+        private float nextDiscover;
+        private bool searched;
+        private int cursor, glance, sleeping;
 
         protected override void BindSettings(ConfigFile config)
         {
             wakeDistance = config.Bind(Category, "AnimatorWakeDistance", 40f,
                 "Animators within this distance (m) of the camera always run, visible or not.");
+            smallest = config.Bind(Category, "AnimatorSmallestSize", 3f,
+                "Animators of things smaller than this many pixels on the screen rest too.");
         }
 
         protected internal override void Apply(GliderPlugin plugin)
         {
-            this.plugin = plugin;
-            GliderDriver.OnUpdate(Tick);
+            Arrivals.Install();
+            Cutscene.Watch();
+            Cutscene.Started += WakeAll;
+            GliderDriver.OnUpdate(this, Tick);
         }
+
+        protected override void Switched(bool on) { if (!on) WakeAll(); }
 
         private void Tick()
         {
-            float now = Time.realtimeSinceStartup;
-            if (now >= nextDirectorCheck) { nextDirectorCheck = now + 0.25f; cutscene = AnyDirectorPlaying(); }
-            if (!Active || cutscene) { WakeAll(); if (!Active) return; }
-            int scenes = UnityEngine.SceneManagement.SceneManager.sceneCount;
-            if (now >= nextDiscover || scenes != lastSceneCount) { nextDiscover = now + 20f; lastSceneCount = scenes; Discover(); }
-            if (cutscene) return;
-            var cam = Camera.main;
-            if (cam == null || entries.Count == 0) return;
-            Vector3 camPos = cam.transform.position;
-            float wake2 = wakeDistance.Value * wakeDistance.Value;
-            // A slice per frame: every Animator is looked at about every 60 frames (~0.5 s).
-            int n = Mathf.Max(16, entries.Count / 60);
+            long end = Stopwatch.GetTimestamp() + Budget;
+            Discover();
+            Track(end);
+            if (Cutscene.Playing || entries.Count == 0) return;     // cutscenes drive animators anywhere: all run
+            if (!View.Exists) return;
+            Vector3 camPos = View.Eye;
+            float wake2 = wakeDistance.Value * wakeDistance.Value, dot = smallest.Value;
+
+            // Those that rest are glanced at 20 times a second, so that nobody comes into view standing still.
+            for (int k = (int)(entries.Count * Math.Min(Engine.Delta, 0.05f) * 20f); k >= 0; k--)
+            {
+                if (++glance >= entries.Count) glance = 0;
+                var e = entries[glance];
+                if (!e.Asleep || !Engine.Alive(e.Ptr) || !Engine.Alive(e.ObjectPtr) || !Visible(e, camPos, dot)) continue;
+                Wake(e);
+                if (Stopwatch.GetTimestamp() > end) return;
+            }
+
+            // Each animator is looked at about once a second at 60 fps, twice at 120.
+            int n = Math.Min(entries.Count, Math.Max(16, entries.Count / 60));
             for (int k = 0; k < n && entries.Count > 0; k++)
             {
                 if (cursor >= entries.Count) cursor = 0;
                 var e = entries[cursor];
-                if (e.Animator == null) { known.Remove(e.Id); if (e.SleptByUs) Sleeping--; entries.RemoveAt(cursor); continue; }
-                bool wanted = Visible(e) || (e.Animator.transform.position - camPos).sqrMagnitude < wake2;
-                if (e.SleptByUs)
-                {
-                    if (e.Animator.enabled) e.SleptByUs = false; // the game switched it on itself
-                    else if (wanted || !e.Animator.gameObject.activeInHierarchy) Wake(e);
-                }
-                else if (!wanted && e.Animator.enabled && e.Animator.gameObject.activeInHierarchy)
-                {
-                    e.Animator.keepAnimatorControllerStateOnDisable = KeepState;
-                    e.Animator.enabled = false;
-                    e.SleptByUs = true;
-                    Sleeping++;
-                }
+                if (!Engine.Alive(e.Ptr) || !Engine.Alive(e.ObjectPtr)) { Forget(cursor); continue; }
                 cursor++;
+                bool on = Engine.BehaviourEnabled(e.Ptr);
+                if (e.Asleep && on) { e.Asleep = false; sleeping--; Follow(e, true); }      // the game switched it on itself
+                if (!e.Asleep && !on) continue;                             // the game switched it off
+                bool wanted = !Engine.Active(e.ObjectPtr) || Calc.Distance2(Engine.Position(e.TransformPtr), camPos) < wake2 || Visible(e, camPos, dot);
+                if (e.Asleep == !wanted) continue;
+                if (wanted) Wake(e);
+                else
+                {
+                    e.Animator.keepAnimatorControllerStateOnDisable = true;
+                    e.Animator.enabled = false;
+                    e.Asleep = true;
+                    sleeping++;
+                    Follow(e, false);
+                }
+                if (Stopwatch.GetTimestamp() > end) return;
             }
         }
 
-        private static bool Visible(Entry e)
+        private static bool Visible(Entry e, Vector3 eye, float dot)
         {
-            foreach (var r in e.Renderers) if (r != null && r.isVisible) return true;
+            foreach (var r in e.RendererPtrs)
+            {
+                if (!Engine.Alive(r) || !Engine.Visible(r)) continue;
+                Engine.Bounds(r, out var box);
+                if (View.Pixels(Calc.Length(box.m_Extents) * 2f, Calc.Distance2(box.m_Center, eye)) >= dot) return true;
+            }
             return false;
         }
 
         private void Wake(Entry e)
         {
             if (e.Animator != null) e.Animator.enabled = true;
-            e.SleptByUs = false;
-            Sleeping--;
+            e.Asleep = false;
+            sleeping--;
+            Follow(e, true);
+        }
+
+        private static void Follow(Entry e, bool on)
+        {
+            for (int i = 0; i < e.Followers.Length; i++)
+            {
+                var f = e.Followers[i].Pointer;
+                if (!Engine.Alive(f) || (on ? !e.Resting[i] : !Engine.BehaviourEnabled(f))) continue;
+                Engine.SetBehaviourEnabled(f, on);
+                e.Resting[i] = !on;
+            }
+            if (e.Walker == null || (on ? !e.Silenced : !e.Walker.ShouldCheckForFootsteps)) return;
+            e.Walker.ShouldCheckForFootsteps = on;
+            e.Silenced = !on;
         }
 
         private void WakeAll()
         {
-            foreach (var e in entries) if (e.SleptByUs) Wake(e);
+            foreach (var e in entries) if (e.Asleep) Wake(e);
         }
 
-        private bool AnyDirectorPlaying()
+        private void Forget(int index)
         {
-            foreach (var d in directors)
-                if (d != null && d.state == PlayState.Playing) return true;
-            return false;
+            var e = entries[index];
+            known.Remove(e.Id);
+            if (e.Asleep) sleeping--;
+            entries.RemoveAt(index);
         }
 
         private void Discover()
         {
-            entries.RemoveAll(e => e.Animator == null);
-            directors.Clear();
-            directors.AddRange(Object.FindObjectsOfType<PlayableDirector>());
-            foreach (var a in Object.FindObjectsOfType<Animator>())
+            bool lost = false;
+            if (Arrivals.Animators.Available && searched)
+                while (Arrivals.Animators.Next(out var ptr, out lost))
+                {
+                    if (!Engine.Alive(ptr)) continue;
+                    var a = new Animator(ptr);
+                    if (known.Add(a.GetInstanceID())) found.Enqueue(a);
+                }
+            float now = Engine.Now;
+            if (searched && !lost && (Arrivals.Animators.Available || now < nextDiscover)) return;
+            searched = true;
+            nextDiscover = now + 20f;
+            foreach (var a in UnityEngine.Object.FindObjectsOfType<Animator>())
+                if (known.Add(a.GetInstanceID())) found.Enqueue(a);
+        }
+
+        // New animators, a few per frame: looking through their children takes a while.
+        private void Track(long end)
+        {
+            for (int i = 0; i < 8 && found.Count > 0 && Stopwatch.GetTimestamp() < end; i++)
             {
-                if (!known.Add(a.GetInstanceID())) continue;
-                // Never touch the player character or the bike.
+                var a = found.Dequeue();
+                if (a == null) continue;
                 if (a.GetComponentInParent<SableCharacterController>() != null || a.GetComponentInParent<Vehicle>() != null) continue;
+                // Animators without renderers of their own drive light, sky or cameras: they must run (the night
+                // sky stayed pale with them asleep).
                 var renderers = a.GetComponentsInChildren<Renderer>(true);
-                // Animators without renderers drive lighting, sky colours, cameras or scripts, not something on
-                // screen we could test for visibility: putting the day/night one to sleep left the sky white all
-                // night. Leave them alone.
-                if (renderers == null || renderers.Length == 0) { skipped++; continue; }
-                entries.Add(new Entry { Animator = a, Id = a.GetInstanceID(), Renderers = renderers });
+                if (renderers == null || renderers.Length == 0) continue;
+                var e = new Entry { Animator = a, Object = a.gameObject, Transform = a.transform, Id = a.GetInstanceID(), Renderers = renderers };
+                e.Ptr = a.Pointer; e.ObjectPtr = e.Object.Pointer; e.TransformPtr = e.Transform.Pointer;
+                e.RendererPtrs = Array.ConvertAll(e.Renderers, r => r.Pointer);
+                var followers = new List<Behaviour>();
+                foreach (var b in a.GetComponentsInChildren<DynamicBone>(true)) followers.Add(b);
+                foreach (var k in a.GetComponentsInChildren<RootMotion.SolverManager>(true)) followers.Add(k);
+                e.Followers = followers.ToArray();
+                e.Resting = new bool[e.Followers.Length];
+                e.Walker = a.GetComponentInParent<Character>();
+                if (e.Walker != null && e.Walker._animator != a) e.Walker = null;
+                entries.Add(e);
             }
-            Tracked = entries.Count;
-            if (skipped != lastSkipped) { lastSkipped = skipped; plugin.Log.LogInfo($"AnimatorSleep: tracking {entries.Count} animators, {skipped} without renderers left awake"); }
         }
     }
 }

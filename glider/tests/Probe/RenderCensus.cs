@@ -171,29 +171,7 @@ namespace GliderProbe
                 if (!off && farCols.Count > 0) { foreach (var c in farCols) if (c != null) c.enabled = true; farCols.Clear(); }
             }
             Add("pre", 4f, () => { Movers(); });
-            for (int round = 0; round < 3; round++)
-            {
-                Add($"A sleeping triggers OFF r{round}", 8f, () => SetFix("SleepingTriggers", false));
-                Add($"B sleeping triggers ON r{round}", 8f, () => SetFix("SleepingTriggers", true));
-            }
-            // Wake test: move one sleeping Postbox trigger onto the player and back (expect enter, then exit).
-            PlayerTrigger test = null; Vector3 testPos = default; bool moved = false, back = false;
-            Add("trigger wake test", 12f, () =>
-            {
-                if (test == null)
-                {
-                    test = UnityEngine.Object.FindObjectsOfType<PlayerTrigger>().FirstOrDefault(t => !t.enabled && t.GetIl2CppType().FullName == "PlayerTrigger" && t.gameObject.name.Contains("Postbox"));
-                    if (test == null) { Log("  wake test: no sleeping Postbox trigger"); test = new PlayerTrigger(IntPtr.Zero); return; }
-                    testPos = test.transform.position;
-                    Log($"  wake test: {test.gameObject.name} at {testPos} enabled={test.enabled} state={(int)test._currentState}");
-                }
-                if (test.Pointer == IntPtr.Zero) return;
-                var el = Time.realtimeSinceStartup - phaseStart;
-                if (!moved && el > 1f) { moved = true; test.transform.position = Player.Position; Log("  wake test: moved onto player"); }
-                if (moved && !back && el > 5f) { Log($"  wake test: on player enabled={test.enabled} state={(int)test._currentState}"); back = true; test.transform.position = testPos; }
-                if (back && el > 9f && el < 9.1f) Log($"  wake test: moved back enabled={test.enabled} state={(int)test._currentState}");
-            });
-            Add("baseline end", 10f, () => { SetFix("SleepingTriggers", true); if (Time.frameCount % 600 == 0) Log("  sleeping triggers: " + AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(x => x.GetName().Name == "Glider")?.GetType("Glider.Fixes.SleepingTriggers")?.GetProperty("Sleeping")?.GetValue(null)); });
+            Add("baseline end", 10f, () => { });
             var step = AccessTools.Method(typeof(PhysicsTimeStep._UpdateEndOfFrame_d__8), "MoveNext");
             if (step != null) new Harmony("com.elevated.glider.probe.physics").Patch(step, postfix: new HarmonyMethod(typeof(Probe).GetMethod(nameof(StepHalf), BindingFlags.NonPublic | BindingFlags.Static)));
             else Log("census: no PhysicsTimeStep coroutine");

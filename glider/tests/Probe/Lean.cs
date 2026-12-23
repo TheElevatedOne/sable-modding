@@ -15,7 +15,7 @@ namespace GliderProbe
     {
         internal static readonly bool Lean = Environment.GetEnvironmentVariable("GLIDER_PROBE_LEAN") == "1";
         private const int LeanMax = 400_000;
-        private struct LeanRow { public long Stamp; public float X, Y, Z; public byte Gc, Driving; }
+        private struct LeanRow { public long Stamp, Allocated; public float X, Y, Z; public byte Gc, Driving; }
         private LeanRow[] leanRows;
         private int leanCount, leanGc;
         private bool leanWritten;
@@ -32,12 +32,14 @@ namespace GliderProbe
                 LogSettings();
                 DumpSymbols();
                 leanGc = GcCount();
+                SmoothStart();
                 Log("lean recording");
                 return true;
             }
             if (leanCount >= LeanMax) return true;
             ref var r = ref leanRows[leanCount++];
             r.Stamp = Stopwatch.GetTimestamp();
+            r.Allocated = Garbage.Total;
             int gc = GcCount(); r.Gc = (byte)Math.Min(255, gc - leanGc); leanGc = gc;
             if (Player.Exists)
             {
@@ -52,17 +54,19 @@ namespace GliderProbe
             if (leanWritten || leanRows == null || leanCount < 2) return;
             leanWritten = true;
             var ci = CultureInfo.InvariantCulture;
-            var s = new StringBuilder("t,ms,gc,x,y,z,driving\n", leanCount * 48);
+            var s = new StringBuilder("t,ms,gc,x,y,z,driving,clock,garbage\n", leanCount * 60);
             double f = 1000.0 / Stopwatch.Frequency;
             float start = inputStart > 0f ? inputStart : 0f;
             for (int i = 1; i < leanCount; i++)
             {
                 ref var r = ref leanRows[i];
                 s.Append(((r.Stamp - leanRows[0].Stamp) * f / 1000).ToString("0.0000", ci)).Append(',').Append(((r.Stamp - leanRows[i - 1].Stamp) * f).ToString("0.000", ci)).Append(',')
-                 .Append(r.Gc).Append(',').Append(r.X.ToString("0.0", ci)).Append(',').Append(r.Y.ToString("0.0", ci)).Append(',').Append(r.Z.ToString("0.0", ci)).Append(',').Append(r.Driving).Append('\n');
+                 .Append(r.Gc).Append(',').Append(r.X.ToString("0.0", ci)).Append(',').Append(r.Y.ToString("0.0", ci)).Append(',').Append(r.Z.ToString("0.0", ci)).Append(',').Append(r.Driving)
+                 .Append(',').Append((r.Stamp * f).ToString("0.000", ci)).Append(',').Append(r.Allocated - leanRows[i - 1].Allocated).Append('\n');
             }
             File.WriteAllText(Path.Combine(OutDir, "frames.csv"), s.ToString());
-            Log($"frames.csv: {leanCount} frames");
+            Log($"frames.csv: {leanCount} frames, {(leanRows[leanCount - 1].Allocated - leanRows[0].Allocated) / 1024.0 / leanCount:0.0} KB of garbage per frame, heap {Garbage.Heap >> 20} MB");
+            SmoothWrite();
         }
     }
 }

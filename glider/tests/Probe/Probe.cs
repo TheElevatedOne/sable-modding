@@ -24,6 +24,7 @@ namespace GliderProbe
         public override void Load()
         {
             Probe.Instance.Init(this);
+            if (File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.paths"))) Probe.WatchPaths();
             AddComponent<ProbeBehaviour>();
         }
     }
@@ -32,6 +33,7 @@ namespace GliderProbe
     {
         public ProbeBehaviour(IntPtr ptr) : base(ptr) { }
         private void Update() => Probe.Instance.Update();
+        private void LateUpdate() => Probe.Instance.LateUpdate();
         private void FixedUpdate() => Probe.Instance.FixedSteps++;
     }
 
@@ -222,6 +224,7 @@ namespace GliderProbe
             public string Travel; public bool Traveled; public Vector3 Settle; public float SettledFor;
             public double AvgDeltaSum; public float AvgDeltaMax;
             public int GcStart, GcEnd;
+            public long GarbageStart, Garbage;
             public readonly Dictionary<string, int> SpikeCauses = new Dictionary<string, int>();
             public int Spikes;
             public Action Apply;
@@ -303,12 +306,6 @@ namespace GliderProbe
         private float windowStart;
         private Phase current;
 
-        private static void SetGliderFix(bool on)
-        {
-            var t = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "Glider")?.GetType("Glider.Fixes.StreamingBudget");
-            t?.GetField("Active")?.SetValue(null, on);
-        }
-
         private void PlanPassive()
         {
             var bike = Cheats.UnlockBike();
@@ -341,7 +338,7 @@ namespace GliderProbe
                 }
                 window++;
                 bool on = window % 2 == 1;
-                SetGliderFix(on);
+                SetFix("StreamingBudget", on);
                 current = new Phase { Name = $"play window {window}: glider streaming fix {(on ? "ON" : "OFF")}", Moving = true };
                 current.TimerStart = Snapshot(); current.MarkStart = MarkerSnapshot(); current.FixedStart = FixedSteps; current.GcStart = GcCount();
                 prevMarks = MarkerSnapshot();
@@ -365,12 +362,16 @@ namespace GliderProbe
             if (replayMode) { Log("mode: route replay"); PlanReplay(); return; }
             var envMode = System.Environment.GetEnvironmentVariable("GLIDER_PROBE_MODE");
             Log($"config path {Paths.ConfigPath}, env mode {envMode}");
+            if (envMode == "ab" || File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.ab"))) { Log("mode: ab"); PlanFixes(); return; }
+            if (envMode == "triggers" || File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.triggers"))) { Log("mode: triggers"); PlanTriggers(); return; }
             if (envMode == "census" || File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.census"))) { Log("mode: census"); PlanCensus(); return; }
             if (File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.bench"))) { Log("mode: bench"); PlanBench(); return; }
             if (envMode == "wait" || File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.wait"))) { Log("mode: wait"); PlanWait(); return; }
             if (File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.res"))) { Log("mode: res"); PlanRes(false); return; }
             if (File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.resfix"))) { Log("mode: resfix"); PlanRes(true); return; }
             if (File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.sky"))) { Log("mode: sky"); PlanSky(); return; }
+            if (envMode == "paths" || File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.paths"))) { Log("mode: paths"); PlanPaths(); return; }
+            if (envMode == "tools" || File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.tools"))) { Log("mode: tools"); PlanTools(); return; }
             var asset = PipelineAsset;
             origVSync = QualitySettings.vSyncCount;
             origTarget = Application.targetFrameRate;
@@ -382,9 +383,6 @@ namespace GliderProbe
 
             void Max() { MiddenRenderPipelineConfig.Antialiasing = Antialiasing.EXAA; MiddenRenderPipelineConfig.ShadowQuality = ShadowQuality.Default; MiddenRenderPipelineConfig.DrawDistance = DrawDistance.Default; MiddenRenderPipelineConfig.EdgeThickness = EdgeThickness.Thick; }
             Log($"render settings before: AA={MiddenRenderPipelineConfig.Antialiasing} shadows={MiddenRenderPipelineConfig.ShadowQuality} draw={MiddenRenderPipelineConfig.DrawDistance} edges={MiddenRenderPipelineConfig.EdgeThickness} gfx={SystemInfo.graphicsDeviceType} {SystemInfo.graphicsDeviceVersion} jobs={SystemInfo.graphicsMultiThreaded}");
-            var mm = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(x => x.GetName().Name == "Glider")?.GetType("Glider.Fixes.MeshMerge");
-            void Merge(bool on) { mm?.GetField("Active")?.SetValue(null, on); }
-            string MergeStats() => mm == null ? "glider not loaded" : $"merged renderers={mm.GetField("MergedRenderers").GetValue(null)} meshes={mm.GetField("MergedMeshes").GetValue(null)} unmerged={mm.GetField("Unmerged").GetValue(null)}";
             int w = Screen.width, h = Screen.height;
             void Res(int div) { if (Screen.width != w / div) Screen.SetResolution(w / div, h / div, Screen.fullScreenMode); }
             bool prepass0 = PipelineAsset?.useDepthPrepass ?? false;
@@ -402,12 +400,7 @@ namespace GliderProbe
             float Yaw() => Camera.main != null ? Camera.main.transform.eulerAngles.y : 0f;
             if (System.Environment.GetEnvironmentVariable("GLIDER_PROBE_CONTROL") == null && !File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.control")))
             {
-                var gl2 = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(x => x.GetName().Name == "Glider")?.GetType("Glider.Fixes.PresentWait");
-                void Skip(bool on) => gl2?.GetField("Active")?.SetValue(null, on);
-                phases.Add(new Phase { Name = "settle: glider fixes on", Seconds = 12f, Apply = () => { Uncapped(); Max(); Skip(false); } });
-                phases.Add(new Phase { Name = "bench: present wait normal", Seconds = 14f, Apply = () => { Uncapped(); Max(); Skip(false); if (!loggedMerge) { loggedMerge = true; Log("  PresentWait status: " + gl2?.GetField("Status")?.GetValue(null)); } } });
-                phases.Add(new Phase { Name = "bench: present wait skipped (shot)", Seconds = 14f, Apply = () => { Uncapped(); Max(); Skip(true); } });
-                phases.Add(new Phase { Name = "bench: present wait normal again", Seconds = 14f, Apply = () => { Uncapped(); Max(); Skip(false); } });
+                PlanFixes();
             }
             else
             {
@@ -431,8 +424,23 @@ namespace GliderProbe
             }
         }
 
+        // Game state changes with their time: how long loading takes.
+        private string lastState = "";
+        private bool lastBlack;
+
+        private void LogStates()
+        {
+            string state = Game.CurrentState is { } s ? s.GetIl2CppType().Name : "none";
+            bool black = BlackScreen.CurrentAlpha > 0.99f;
+            if (state == lastState && black == lastBlack) return;
+            lastState = state; lastBlack = black;
+            Log($"state at {Time.realtimeSinceStartup:0.00} s: {state}{(black ? ", black screen" : "")}, frame {Time.frameCount}");
+        }
+
         internal void Update()
         {
+            LogStates();
+            if (Game.InGameplay && Player.Exists) { BehavioursUpdate(); ParticlesUpdate(); CatchUpUpdate(); BlocksUpdate(); ClothUpdate(); CullingUpdate(); PairsUpdate(); InstancerUpdate(); AnimatorsUpdate(); MoversUpdate(); ParticlesUpdate(); FakeMergeUpdate(); if (WantTypes && !typesDone) { typesDone = true; DumpTypes(); } }
             if (inputMode && !quitting) { if (Lean) LeanUpdate(); else RecordUpdate(); InputReplayUpdate(); return; }
             if (recordMode) { RecordUpdate(); return; }
             if (replayMode) TraceHitch();
@@ -473,6 +481,8 @@ namespace GliderProbe
             if (t < WarmupSeconds) return;
             if (p.TimerStart == null) { p.TimerStart = Snapshot(); p.FixedStart = FixedSteps; p.MarkStart = MarkerSnapshot(); p.GcStart = GcCount(); prevMarks = MarkerSnapshot(); }
             p.Frames.Add(Time.unscaledDeltaTime * 1000f);
+            if (p.GarbageStart == 0) p.GarbageStart = Garbage.Total;
+            p.Garbage = Garbage.Total - p.GarbageStart;
             RecordSteps = p.Fly || p.Moving;
             var ft = FrameTimer.instance; if (ft != null) { p.AvgDeltaSum += ft.averageDelta * 1000f; p.AvgDeltaMax = Math.Max(p.AvgDeltaMax, ft.averageDelta * 1000f); }
             if (p.Fly) FlyStep();
