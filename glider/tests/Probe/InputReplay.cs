@@ -64,6 +64,9 @@ namespace GliderProbe
             QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1;
             float t = now - inputStart;
             bool driving = Player.MovementState == "DrivingState";
+            if (driving) drove = true;
+            // The recording ends on foot, shortly after the ride: that part can't be repeated by time.
+            else if (drove && !inputs[Math.Min(inputs.Count - 1, inputIdx + 120)].Driving) { FinishReplay(); return; }
             InRow row; float lx;
             if (driving)
             {
@@ -89,13 +92,18 @@ namespace GliderProbe
                 if (now >= inputNextLog) { inputNextLog = now + 5f; Log($"  t={t:0} on foot ({Player.MovementState}), recorded t={row.T:0} {(row.Driving ? "driving" : "on foot")} at {row.P}, now at {Player.Position}, bike {(Bike.Exists ? Vector3.Distance(Bike.Position, Player.Position) : -1):0} m"); }
             }
             SendPadFull(row, lx);
-            if (inputIdx >= inputs.Count - 2 || t > 480f)
-            {
-                inputDone = true;
-                SendPadFull(new InRow(), 0f);
-                Log("input replay done");
-                quitting = true; quitStepAt = now + 1f;
-            }
+            if (inputIdx >= inputs.Count - 2 || !row.Driving && drove && driving || t > 480f) FinishReplay();
+        }
+
+        private bool drove;
+
+        private void FinishReplay()
+        {
+            inputDone = true;
+            SendPadFull(new InRow(), 0f);
+            Log("input replay done");
+            if (Lean) { WriteLean(); Log("DONE"); }
+            quitting = true; quitStepAt = Time.realtimeSinceStartup + 1f;
         }
     }
 }

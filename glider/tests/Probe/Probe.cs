@@ -266,10 +266,11 @@ namespace GliderProbe
             var post = new HarmonyMethod(typeof(Probe).GetMethod(nameof(Postfix), BindingFlags.NonPublic | BindingFlags.Static));
             // Census measures fps/CPU: skip the per-coroutine timing hooks there (they cost ~1 ms/frame themselves).
             bool census = Environment.GetEnvironmentVariable("GLIDER_PROBE_MODE") == "census" || File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.census"));
-            if (!census) PatchCoroutines(harmony, pre); else Log("census: coroutine timing hooks skipped");
+            if (!census && !Lean) PatchCoroutines(harmony, pre); else Log("coroutine timing hooks skipped");
             replayMode = File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.replay"));
             recordMode = File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.record"));
             inputMode = File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.inputreplay"));
+            if (Lean) { Log("lean: no timing hooks"); return; }
             if (inputMode || census)
             {
                 // Trigger log (to check SleepingTriggers): every enter handled and every PlayerTrigger enter/exit.
@@ -432,7 +433,7 @@ namespace GliderProbe
 
         internal void Update()
         {
-            if (inputMode && !quitting) { RecordUpdate(); InputReplayUpdate(); return; }
+            if (inputMode && !quitting) { if (Lean) LeanUpdate(); else RecordUpdate(); InputReplayUpdate(); return; }
             if (recordMode) { RecordUpdate(); return; }
             if (replayMode) TraceHitch();
             if (quitting) { Quit(); return; }

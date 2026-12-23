@@ -1,0 +1,23 @@
+<Project>
+  <!--
+    Shared settings and reference paths. Override on the command line / via the Makefile, e.g.
+      dotnet build -p:GameDir="/path/to/Sable"
+    Game types (Il2Cpp interop assemblies) only exist after BepInEx has run the game once.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <DebugType>portable</DebugType>
+    <NoWarn>$(NoWarn);NU1603</NoWarn>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>$(MSBuildThisFileDirectory)bin/$(Configuration)/</OutputPath>
+    <Version>0.1.0</Version>
+
+    <GameDir Condition="'$(GameDir)' == ''">$(HOME)/.local/share/Steam/steamapps/common/Sable</GameDir>
+    <BepInExDir>$(GameDir)/BepInEx</BepInExDir>
+    <InteropDir>$(BepInExDir)/interop</InteropDir>
+    <PluginsDir>$(BepInExDir)/plugins</PluginsDir>
+  </PropertyGroup>
+</Project>

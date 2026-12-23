@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Not shipped. Lets the test rig's copy of the game reach the title screen without the Steam client. -->
+  <PropertyGroup>
+    <AssemblyName>RigHelper</AssemblyName>
+    <RootNamespace>RigHelper</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.*" IncludeAssets="compile" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('$(InteropDir)')">
+    <Reference Include="$(InteropDir)/*.dll" Private="false" />
+  </ItemGroup>
+
+</Project>
