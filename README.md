@@ -22,3 +22,7 @@ times; `perf-tree.py` turns a `perf` recording of the Wine game into call trees;
 
 Each mod: `make build`, `make install` (see its README). The game has to be installed with BepInEx 6 IL2CPP and
 started once before anything compiles.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
