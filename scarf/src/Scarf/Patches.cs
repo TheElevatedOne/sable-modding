@@ -10,6 +10,13 @@ namespace Scarf
         private static void Postfix(SettingsBase __instance) => ModsMenu.AfterInitialize(__instance);
     }
 
+    // The game makes its settings objects anew every time the screen opens.
+    [HarmonyPatch(typeof(SettingsBase), nameof(SettingsBase.InitialiseSubSettings))]
+    internal static class SubSettingsPatch
+    {
+        private static void Postfix(SettingsBase __instance) => ModsMenu.AfterInitialize(__instance);
+    }
+
     // The game highlights the row under the mouse when the pointer enters it. Scarf's lists scroll, which moves rows
     // under a resting pointer: only a pointer that actually moved may change the highlight there.
     [HarmonyPatch(typeof(UIComponents.Layout.Components.Lists.UiList), nameof(UIComponents.Layout.Components.Lists.UiList.OnMouseOverChild))]

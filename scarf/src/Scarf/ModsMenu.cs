@@ -74,16 +74,19 @@ namespace Scarf
             catch (Exception e) { ScarfPlugin.Logger.LogError("Could not add the Mods category: " + e); }
         }
 
+        // After SettingsBase.Initialize and after every InitialiseSubSettings (each time the screen opens).
         internal static void AfterInitialize(SettingsBase screen)
         {
-            if (screen != null && Menus.TryGetValue(screen.Pointer, out var menu)) menu.EnsureSettings();
+            if (screen == null || !Menus.TryGetValue(screen.Pointer, out var menu)) return;
+            try { menu.EnsureSettings(); }
+            catch (Exception e) { ScarfPlugin.Logger.LogError("Mods category: " + e); }
         }
 
         // SettingsBase.HandleInput: true = Scarf used the input, the game must not see it.
         internal static bool OnInput(SettingsBase screen, UiPlayerInput input)
         {
             if (screen == null || !Menus.TryGetValue(screen.Pointer, out var menu)) return false;
-            try { return menu.Input(input); }
+            try { menu.EnsureSettings(); return menu.Input(input); }
             catch (Exception e) { ScarfPlugin.Logger.LogError(e); return false; }
         }
 
@@ -221,14 +224,18 @@ namespace Scarf
             return null;
         }
 
-        // The game makes one settings object per category when the screen initialises; ours goes after them.
+        // The game makes one settings object per category every time the screen opens, and throws them all away when
+        // it closes. Ours goes after them each time: without it every input in the Mods category is an error.
         private void EnsureSettings()
         {
             var current = screen.currentSettings;
-            if (current == null || settings != null || current.Count != category) return;
+            if (current == null || current.Count != category) return;
             settings = new Credits(list, dummyButton);
             current.Add(new IInternalSettings(settings.Pointer));
+            added++;
         }
+
+        private int added;      // how often that was needed (for the probe)
 
         // ---- per frame
 

@@ -26,6 +26,7 @@ namespace Scarf
         {
             Logger = Log;
             Converters.Add();
+            ListWrap.Bind(Config);
             new HarmonyLib.Harmony(Guid).PatchAll(typeof(ScarfPlugin).Assembly);
             AddComponent<ScarfDriver>();
             Log.LogInfo($"{Name} {Version} loaded");

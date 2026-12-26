@@ -434,7 +434,7 @@ namespace Scarf
         {
             var sb = new System.Text.StringBuilder();
             foreach (var m in Menus.Values)
-                sb.Append($"[{m.screen?.name}: category={m.category} shown={m.Shown} page={(m.levels.Count < 2 ? "(mods)" : m.Current.Title)} rows={string.Join("|", System.Linq.Enumerable.Select(m.selectable, v => v.Row?.Label))} views={m.views.Count} selectable={m.selectable.Count} listChildren={m.list?.children?.Count ?? -1} listIndex={m.list?.index} mouseIndex={m.list?.mouseIndex} interactive={m.list?.Interactive} pressGoesTo={HighlightedIndex(m)} moving={UIComponents.Layout.Components.UiComponent.uiIsMoving} input={UIComponents.Layout.Components.UiComponent.inputState} settings={m.screen?.currentSettings?.Count} scroll={m.scroll} desc=\"{m.description?.text}\"] ");
+                sb.Append($"[{m.screen?.name}: category={m.category} shown={m.Shown} page={(m.levels.Count < 2 ? "(mods)" : m.Current.Title)} rows={string.Join("|", System.Linq.Enumerable.Select(m.selectable, v => v.Row?.Label))} views={m.views.Count} selectable={m.selectable.Count} listChildren={m.list?.children?.Count ?? -1} listIndex={m.list?.index} mouseIndex={m.list?.mouseIndex} interactive={m.list?.Interactive} pressGoesTo={HighlightedIndex(m)} moving={UIComponents.Layout.Components.UiComponent.uiIsMoving} input={UIComponents.Layout.Components.UiComponent.inputState} settings={m.screen?.currentSettings?.Count} added={m.added} scroll={m.scroll} desc=\"{m.description?.text}\"] ");
             return sb.ToString();
         }
     }

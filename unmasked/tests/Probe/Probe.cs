@@ -49,8 +49,6 @@ namespace UnmaskedProbe
             });
         }
 
-        private void Downs(int n) { for (int i = 0; i < n; i++) Press("down", 0.35f); }
-
         // Moves the highlight down to the row with this label.
         private void Goto(string label)
         {
@@ -111,7 +109,22 @@ namespace UnmaskedProbe
                     for (int i = 0; i < c.screens.Length; i++) if (c.screens[i]?.TryCast<SettingsBase>() != null) c.ChangeScreensTo(i);
                 }
             });
-            Downs(7);
+            // Mods is the last category; where the list stands depends on what was open before.
+            float next = 0f;
+            int presses = 0;
+            Do("to the Mods category", 0.8f, () =>
+            {
+                UIComponents.Layout.Components.Containers.UiSplitInputContainer split = null;
+                foreach (var s in Resources.FindObjectsOfTypeAll<SettingsBase>())
+                    if (split == null && s != null && s.TryCast<TitleSettingsScreen>() == null && s.gameObject.activeInHierarchy) split = s.uiSplitInputContainer;
+                if (split == null) return false;
+                if (split.Index == split.components.Length - 1) return true;
+                if (Time.realtimeSinceStartup < next) return false;
+                next = Time.realtimeSinceStartup + 0.35f;
+                if (++presses > 12) { Check("reached the Mods category", false, $"category {split.Index}"); return true; }
+                Menus.Down();
+                return false;
+            });
             Press("select", 1.5f);
             Goto("Unmasked"); Press("select", 1.5f);
         }
@@ -391,6 +404,13 @@ namespace UnmaskedProbe
                 Check("game speed back to normal", Mathf.Approximately(Time.timeScale, 1f), Time.timeScale.ToString());
                 Check("HUD visible again", Menus.HudVisible);
             });
+            // The menu a second time: the game makes its settings objects anew on every opening (dead menu of 2026-12-25).
+            int moneyThen = 0;
+            Do("money", 0, () => moneyThen = Inventory.Money);
+            OpenMods();
+            Section("Player", () => { Goto("Cuts"); Press("right"); });
+            Do("second opening", 0, () => Check("the page works after the menu was closed and opened again", Inventory.Money == moneyThen + 100, $"{moneyThen} -> {Inventory.Money}"));
+            CloseMenu();
             Do("log errors", 0, () =>
             {
                 int errors = 0;

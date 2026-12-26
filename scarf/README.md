@@ -17,6 +17,16 @@ once. Nothing else is needed; plugins that know nothing about Scarf are listed t
   <kbd>Enter</kbd>, and the matching settings of all mods are shown on one page.
 - Key bindings: select the row, then press the key. <kbd>Esc</kbd> cancels, <kbd>Backspace</kbd> clears it.
 - Texts, and the hex code of a colour: select the row and type. <kbd>Enter</kbd> keeps it, <kbd>Esc</kbd> cancels.
+- Lists wrap around, in every menu of the game: one more <kbd>Up</kbd> at the top of a list goes to its bottom, one
+  more <kbd>Down</kbd> at the bottom to its top. From the first settings category, Mods is one press away. A
+  direction that is held down stops at the end.
+
+Scarf's own setting is on the **Scarf** page in Mods and in `BepInEx/config/com.elevated.scarf.cfg`, which appears
+after the first start:
+
+| Section | Key | Default | What it does |
+|---|---|---|---|
+| Menus | `WrapAround` | `true` | At the top of a list, Up goes to its bottom; at the bottom, Down goes to its top. For all menus of the game. |
 
 ## For mod authors
 
@@ -59,9 +69,12 @@ With Scarf as a dependency your `Config.Bind` also takes `Color`, `Vector2`, `Ve
 
 ## Status
 
-Version 0.1.0, unreleased. A scripted run in the game checks 32 things, all of which pass: every kind of row with the
+Version 0.1.0, unreleased. Scripted runs in the game check 68 things, all of which pass: every kind of row with the
 pad, typing and key binding with a real keyboard, a click with the real mouse, search, reset, going back, and the
-game's own menu sounds. The page on the title screen is the same one; only opening it is tested there.
+game's own menu sounds; Mods after the menu was closed and opened again, three times in a row, with
+<kbd>Esc</kbd> and with a controller's buttons; wrap-around with a controller's d-pad (single presses, a held
+direction, switched off). The page on the title screen is the same one; opening it twice and wrap-around are tested
+there.
 
 ## Building
 
