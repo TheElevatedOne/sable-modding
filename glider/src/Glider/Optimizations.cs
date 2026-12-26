@@ -28,6 +28,7 @@ namespace Glider
             new Fixes.ParticlePause(),
             new Fixes.MoveLookup(),
             new Fixes.GarbagePace(),
+            new Fixes.HandleRelease(),
             new Fixes.SoundRange(),
             new Fixes.MouseRest(),
             new Fixes.PresentWait(),
