@@ -14,6 +14,7 @@ namespace Glider
             new Fixes.StreamingFrameCap(),
             new Fixes.SceneSearch(),
             new Fixes.PathLoading(),
+            new Fixes.PathSpread(),
             new Fixes.PhysicsRate(),
             new Fixes.DistantColliders(),
             new Fixes.IdleTriggers(),

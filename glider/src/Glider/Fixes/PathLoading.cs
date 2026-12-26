@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -23,7 +25,18 @@ namespace Glider.Fixes
         public override string Category => "Streaming";
         public override string Name => "FastPathLoading";
         public override string Description => "Load and drop the walking paths that come with every piece of terrain faster.";
-        public override string Status => $"{loads} loaded, {(loads == 0 ? 0 : 1000.0 * ticks / Stopwatch.Frequency / loads):0.0} ms each";
+        public override string Status => $"{loads} loaded, {(loads == 0 ? 0 : 1000.0 * ticks / Stopwatch.Frequency / loads):0.0} ms each" + (Times ? Parts() : "");
+
+        // For measurements (GLIDER_PATH_TIMES=1): where the time of a piece goes.
+        internal static readonly bool Times = Environment.GetEnvironmentVariable("GLIDER_PATH_TIMES") == "1";
+        internal static readonly bool HoldLock = Environment.GetEnvironmentVariable("GLIDER_PATH_LOCK") != "0";
+        private static long unzipTicks, contentTicks, dropTicks, drops, dropStarted;
+        private static string Parts()
+        {
+            double Ms(long t) => loads == 0 ? 0 : 1000.0 * t / Stopwatch.Frequency / loads;
+            string own = stepNames == null ? "" : "; the game's steps: " + string.Join(", ", stepNames.Select((n, i) => $"{n} {Ms(stepTicks[i]):0.00}"));
+            return $" (unzip {Ms(unzipTicks):0.00}, contents {Ms(contentTicks):0.00}; {drops} dropped, {(drops == 0 ? 0 : 1000.0 * dropTicks / Stopwatch.Frequency / drops):0.00} ms each" + own + ")";
+        }
 
         private const short Deflate = 8;
         private const int MaxSize = 64 << 20, ObjectHeader = 0x10, ArrayLength = 0x18, ArrayStart = 0x20, GraphShift = 24;
@@ -32,6 +45,11 @@ namespace Glider.Fixes
         private static long ticks, started;
         private static int loads;
         private static int offTiles, offNodes, offConnections, offFlags, offNode, connectionSize;
+
+        // Whether the graphs are made here (for PathSpread).
+        internal static bool Usable => active && graphs;
+        // Time the main thread spent on a piece before the game's routine was called.
+        internal static void Ahead(long spent) => ticks += spent;
 
         protected internal override void Apply(GliderPlugin plugin)
         {
@@ -46,17 +64,47 @@ namespace Glider.Fixes
             plugin.Harmony.Patch(AccessTools.Method(typeof(ZipEntry), nameof(ZipEntry.Extract), new[] { typeof(Il2CppSystem.IO.Stream) }),
                                  new HarmonyMethod(typeof(PathLoading), nameof(BeforeExtract)));
             plugin.Harmony.Patch(AccessTools.Method(typeof(NavmeshBase), nameof(NavmeshBase.OnDestroy)),
-                                 new HarmonyMethod(typeof(PathLoading), nameof(BeforeDrop)));
+                                 new HarmonyMethod(typeof(PathLoading), nameof(BeforeDrop)), finalizer: new HarmonyMethod(typeof(PathLoading), nameof(AfterDrop)));
+            GliderDriver.OnUpdate(this, () => PathGraphs.Release(0));       // (nothing stays locked beyond a frame, whatever happens)
             plugin.Harmony.Patch(AccessTools.Method(typeof(AstarData), nameof(AstarData.DeserializeGraphsAdditive)),
                                  new HarmonyMethod(typeof(PathLoading), nameof(BeforeLoad)), new HarmonyMethod(typeof(PathLoading), nameof(AfterLoad)));
             plugin.Harmony.Patch(AccessTools.Method(typeof(AstarData), nameof(AstarData.DeserializeGraphsPartAdditive)),
                                  new HarmonyMethod(typeof(PathLoading), nameof(BeforeAdding)), new HarmonyMethod(typeof(PathLoading), nameof(AfterAdding)));
-            plugin.Harmony.Patch(AccessTools.Method(typeof(NavmeshBase), nameof(NavmeshBase.DeserializeExtraInfo)),
-                                 new HarmonyMethod(typeof(PathLoading), nameof(BeforeTiles)));
-            plugin.Harmony.Patch(AccessTools.Method(typeof(AstarSerializer), nameof(AstarSerializer.DeserializeNodeReferences)),
-                                 new HarmonyMethod(typeof(PathLoading), nameof(BeforeNeighbours)));
+            plugin.Harmony.Patch(AccessTools.Method(typeof(AstarSerializer), nameof(AstarSerializer.DeserializeExtraInfo), Type.EmptyTypes),
+                                 new HarmonyMethod(typeof(PathLoading), nameof(BeforeContents)));
             plugin.Harmony.Patch(AccessTools.Method(typeof(NavmeshBase), nameof(NavmeshBase.GetNodes), new[] { typeof(Il2CppSystem.Action<GraphNode>) }),
                                  new HarmonyMethod(typeof(PathLoading), nameof(BeforeNumbering)));
+            if (!Times) return;
+            // What the game's own steps take, for the status line.
+            var steps = new (string name, System.Reflection.MethodBase method)[]
+            {
+                ("pause", AccessTools.Method(typeof(AstarPath), nameof(AstarPath.PausePathfinding))),
+                ("open", AccessTools.Method(typeof(AstarSerializer), nameof(AstarSerializer.OpenDeserialize))),
+                ("settings", AccessTools.Method(typeof(AstarSerializer), nameof(AstarSerializer.DeserializeGraphs))),
+                ("after", AccessTools.Method(typeof(AstarSerializer), nameof(AstarSerializer.PostDeserialization))),
+                ("areas", AccessTools.Method(typeof(HierarchicalGraph), nameof(HierarchicalGraph.RecalculateIfNecessary))),
+                ("close", AccessTools.Method(typeof(AstarSerializer), nameof(AstarSerializer.CloseDeserialize))),
+                ("check", AccessTools.Method(typeof(AstarPath), nameof(AstarPath.VerifyIntegrity))),
+                ("shortcuts", AccessTools.Method(typeof(AstarData), nameof(AstarData.UpdateShortcuts))),
+            };
+            stepNames = new string[steps.Length]; stepTicks = new long[steps.Length]; stepStarted = new long[steps.Length];
+            for (int i = 0; i < steps.Length; i++)
+            {
+                stepNames[i] = steps[i].name;
+                if (steps[i].method == null) { stepNames[i] += "?"; continue; }
+                stepOf[steps[i].method] = i;
+                plugin.Harmony.Patch(steps[i].method, new HarmonyMethod(typeof(PathLoading), nameof(BeforeStep)), new HarmonyMethod(typeof(PathLoading), nameof(AfterStep)));
+            }
+        }
+
+        private static readonly Dictionary<System.Reflection.MethodBase, int> stepOf = new Dictionary<System.Reflection.MethodBase, int>();
+        private static string[] stepNames;
+        private static long[] stepTicks, stepStarted;
+        private static bool loading;
+        private static void BeforeStep(System.Reflection.MethodBase __originalMethod) { if (loading && stepOf.TryGetValue(__originalMethod, out int i)) stepStarted[i] = Stopwatch.GetTimestamp(); }
+        private static void AfterStep(System.Reflection.MethodBase __originalMethod)
+        {
+            if (loading && stepOf.TryGetValue(__originalMethod, out int i) && stepStarted[i] != 0) { stepTicks[i] += Stopwatch.GetTimestamp() - stepStarted[i]; stepStarted[i] = 0; }
         }
 
         protected override void Switched(bool on) => active = on;
@@ -64,7 +112,8 @@ namespace Glider.Fixes
         private static bool BeforeExtract(ZipEntry __instance, Il2CppSystem.IO.Stream stream)
         {
             if (!active) return true;
-            try { return !Unpack(__instance, stream); }
+            long t0 = Times ? Stopwatch.GetTimestamp() : 0;
+            try { return !(Unpacked(__instance, stream) || Unpack(__instance, stream)); }
             catch (Exception e)
             {
                 active = false;
@@ -72,6 +121,19 @@ namespace Glider.Fixes
                 stream.SetLength(0);
                 return true;
             }
+            finally { if (Times) unzipTicks += Stopwatch.GetTimestamp() - t0; }
+        }
+
+        // What another thread unpacked ahead of time (PathSpread).
+        private static bool Unpacked(ZipEntry entry, Il2CppSystem.IO.Stream stream)
+        {
+            if (!PathPieces.Handing || !PathPieces.Unpacked(entry.FileName, out byte* data, out int size)) return false;
+            var target = stream?.TryCast<MemoryStream>();
+            if (target == null || !target._expandable || target._length != 0 || size <= 0 || size != entry._UncompressedSize) return false;
+            target.SetLength(size);
+            Buffer.MemoryCopy(data, Data(target._buffer), size, size);
+            target._position = size;            // as if it had been written
+            return true;
         }
 
         // Only what the game really has: deflated, not encrypted, from memory to memory.
@@ -100,20 +162,25 @@ namespace Glider.Fixes
             return true;
         }
 
-        private static void BeforeLoad() => started = Stopwatch.GetTimestamp();
+        private static void BeforeLoad() { loading = true; started = Stopwatch.GetTimestamp(); }
 
         private static void AfterLoad(AstarData __instance)
         {
             PathGraphs.Loaded(__instance);
             ticks += Stopwatch.GetTimestamp() - started;
             loads++;
+            loading = false;
         }
 
         private static void BeforeAdding(AstarData __instance, AstarSerializer sr) => Try(() => { PathGraphs.Adding(__instance, sr); return true; });
         private static void AfterAdding(AstarData __instance) => PathGraphs.Added(__instance);
-        private static bool BeforeTiles(NavmeshBase __instance, GraphSerializationContext ctx) => !Try(() => PathGraphs.Tiles(__instance, ctx));
-        private static bool BeforeNeighbours(AstarSerializer __instance, NavGraph graph, Il2CppReferenceArray<GraphNode> int2Node) =>
-            !Try(() => PathGraphs.Neighbours(__instance, graph, int2Node));
+        private static bool BeforeContents(AstarSerializer __instance)
+        {
+            long t0 = Stopwatch.GetTimestamp();
+            bool done = Try(() => PathGraphs.Contents(__instance));
+            contentTicks += Stopwatch.GetTimestamp() - t0;
+            return !done;
+        }
         private static bool BeforeNumbering(NavmeshBase __instance) => !PathGraphs.Numbered(__instance);
 
         // Whether it is done. If not, the game's own code starts from the beginning.
@@ -130,8 +197,17 @@ namespace Glider.Fixes
         }
 
         // Runs while the game keeps its path finding threads waiting.
+        private static void AfterDrop()
+        {
+            PathGraphs.Release(dropHolds);
+            dropTicks += Stopwatch.GetTimestamp() - dropStarted; drops++;
+        }
+        private static int dropHolds;
+
         private static void BeforeDrop(NavmeshBase __instance)
         {
+            dropStarted = Stopwatch.GetTimestamp();
+            dropHolds = int.MaxValue;
             if (!active) return;
             uint graph = __instance.graphIndex;
             var tiles = *(IntPtr*)(__instance.Pointer + offTiles);
@@ -146,6 +222,8 @@ namespace Glider.Fixes
                     *(IntPtr*)(node + offConnections) = IntPtr.Zero;
                 }
             }
+            // (every tile gives its tree and the tree's two lists back to the pathfinder's stores: five locks each)
+            dropHolds = PathGraphs.Hold(__instance.active?.Pointer ?? IntPtr.Zero);
         }
 
         // Whether all of a triangle's neighbours belong to the graph that goes.
