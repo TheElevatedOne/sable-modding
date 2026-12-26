@@ -372,6 +372,7 @@ namespace GliderProbe
             if (File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.sky"))) { Log("mode: sky"); PlanSky(); return; }
             if (envMode == "paths" || File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.paths"))) { Log("mode: paths"); PlanPaths(); return; }
             if (envMode == "tools" || File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.tools"))) { Log("mode: tools"); PlanTools(); return; }
+            if (envMode == "effects" || File.Exists(Path.Combine(Paths.ConfigPath, "gliderprobe.effects"))) { Log("mode: effects"); PlanEffects(); return; }
             var asset = PipelineAsset;
             origVSync = QualitySettings.vSyncCount;
             origTarget = Application.targetFrameRate;
@@ -439,6 +440,7 @@ namespace GliderProbe
 
         internal void Update()
         {
+            if (stallWatcher != null) System.Threading.Volatile.Write(ref stallFrame, System.Diagnostics.Stopwatch.GetTimestamp());
             LogStates();
             if (Game.InGameplay && Player.Exists) { BehavioursUpdate(); ParticlesUpdate(); CatchUpUpdate(); BlocksUpdate(); ClothUpdate(); CullingUpdate(); PairsUpdate(); InstancerUpdate(); AnimatorsUpdate(); MoversUpdate(); ParticlesUpdate(); FakeMergeUpdate(); if (WantTypes && !typesDone) { typesDone = true; DumpTypes(); } }
             if (inputMode && !quitting) { if (Lean) LeanUpdate(); else RecordUpdate(); InputReplayUpdate(); return; }

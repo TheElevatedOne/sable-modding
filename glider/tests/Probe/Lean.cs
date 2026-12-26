@@ -33,10 +33,13 @@ namespace GliderProbe
                 DumpSymbols();
                 leanGc = GcCount();
                 SmoothStart();
+                StallsStart();
+                LocksStart();
                 Log("lean recording");
                 return true;
             }
             if (leanCount >= LeanMax) return true;
+            if (locksOn) locksFrames++;
             ref var r = ref leanRows[leanCount++];
             r.Stamp = Stopwatch.GetTimestamp();
             r.Allocated = Garbage.Total;
@@ -65,6 +68,8 @@ namespace GliderProbe
                  .Append(',').Append((r.Stamp * f).ToString("0.000", ci)).Append(',').Append(r.Allocated - leanRows[i - 1].Allocated).Append('\n');
             }
             File.WriteAllText(Path.Combine(OutDir, "frames.csv"), s.ToString());
+            StallsWrite();
+            LocksWrite();
             Log($"frames.csv: {leanCount} frames, {(leanRows[leanCount - 1].Allocated - leanRows[0].Allocated) / 1024.0 / leanCount:0.0} KB of garbage per frame, heap {Garbage.Heap >> 20} MB");
             SmoothWrite();
         }

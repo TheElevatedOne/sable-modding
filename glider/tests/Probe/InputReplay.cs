@@ -79,10 +79,10 @@ namespace GliderProbe
                 inputIdx = best;
                 row = inputs[inputIdx];
                 int j = inputIdx; while (j < inputs.Count - 1 && Flat(inputs[j].P, pos) < 18f) j++;
-                var to = inputs[j].P - pos; to.y = 0;
-                var fwd = Bike.Exists ? Bike.Transform.forward : Player.Transform.forward; fwd.y = 0;
-                float angle = Vector3.SignedAngle(fwd, to, Vector3.up);
-                lx = Mathf.Clamp(0.5f * row.Lx + angle / 30f, -1f, 1f);
+                var ahead = inputs[j].P;
+                var fwd = Bike.Exists ? Bike.Transform.forward : Player.Transform.forward;
+                float angle = Turn(fwd.x, fwd.z, ahead.x - pos.x, ahead.z - pos.z);
+                lx = Math.Clamp(0.5f * row.Lx + angle / 30f, -1f, 1f);
                 if (now >= inputNextLog) { inputNextLog = now + 10f; Log($"  t={t:0} driving, recorded t={row.T:0}, off path {bestD:0} m, at {pos}"); }
             }
             else

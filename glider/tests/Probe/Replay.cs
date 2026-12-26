@@ -144,7 +144,13 @@ namespace GliderProbe
             catch (Exception e) { if (pad != null) { Log("pad send failed: " + e.Message); pad = null; } }
         }
 
-        private static float Flat(Vector3 a, Vector3 b) { a.y = 0; b.y = 0; return Vector3.Distance(a, b); }
+        // (plain arithmetic: every call of the game's own Vector3 routines from here leaves 32 bytes of garbage behind,
+        // and the replay asks for 600 distances a frame, which was two thirds of all garbage in a measured ride)
+        private static float Flat(Vector3 a, Vector3 b) { float x = a.x - b.x, z = a.z - b.z; return MathF.Sqrt(x * x + z * z); }
+
+        // Vector3.SignedAngle(from, to, up) of two directions on the ground, in degrees.
+        private static float Turn(float fromX, float fromZ, float toX, float toZ) =>
+            MathF.Atan2(fromZ * toX - fromX * toZ, fromX * toX + fromZ * toZ) * (180f / MathF.PI);
 
         private void DriveStep(float t)
         {
