@@ -34,5 +34,5 @@ pack() {
     echo "$2.cs: $(wc -c < "$t/$1.bin") bytes of code"
 }
 pack hierarchy HierarchyCode "FreeSlots=FreeSlots CreateHierarchy=CreateHierarchy CollectMoved=CollectMoved CreateInEngine=createInEngine"
-pack arrivals ArrivalsCode "AnimatorAdded=AnimatorAdded BodyAwake=BodyAwake Animators=animators Bodies=bodies AnimatorInEngine=animatorInEngine BodyInEngine=bodyInEngine EffectAdded=EffectAdded Effects=effects EffectInEngine=effectInEngine"
+pack arrivals ArrivalsCode "AnimatorAdded=AnimatorAdded BodyAwake=BodyAwake Animators=animators Bodies=bodies AnimatorInEngine=animatorInEngine BodyInEngine=bodyInEngine EffectAdded=EffectAdded Effects=effects EffectInEngine=effectInEngine EffectPlay=EffectPlay Cold=cold Spread=spread PlayInEngine=playInEngine"
 pack tiny TinyCode "SetFilter=SetFilter Shared=shared"

@@ -24,6 +24,7 @@ namespace Glider
             new Fixes.NpcChecks(),
             new Fixes.AnimatorSleep(),
             new Fixes.ClothSleep(),
+            new Fixes.EffectWarmUp(),
             new Fixes.ParticlePause(),
             new Fixes.MoveLookup(),
             new Fixes.GarbagePace(),

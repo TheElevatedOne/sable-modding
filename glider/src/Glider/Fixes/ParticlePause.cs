@@ -98,6 +98,7 @@ namespace Glider.Fixes
                 else if (now >= e.Next && Engine.Active(e.ObjectPtr))
                 {
                     e.Next = now + 0.25f;
+                    if (EffectWarmUp.UnderWay(e.Ptr)) { e.Known = 0f; continue; }       // (not yet as large as it gets)
                     Look(e);
                     if (e.Known < e.Settles || InView(e) || Engine.Visible(e.RendererPtr)) continue;     // (seen by whatever camera)
                     Set(e, Pause);
