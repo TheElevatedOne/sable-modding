@@ -25,6 +25,7 @@ namespace Picnic
             new Work { Name = "game events", Run = GameEvents.Tick },
             new Work { Name = "photo mode", Run = PhotoMode.Tick },
             new Work { Name = "game state", Run = WatchState },
+            new Work { Name = "menus", Run = Menus.Tick },
             new Work { Name = "cheats", Run = Cheats.Tick },
             new Work { Name = "title screen", Run = TitleFlow.Tick },
             new Work { Name = "frame log", Run = FrameLog.Tick },

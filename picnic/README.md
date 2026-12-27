@@ -67,6 +67,8 @@ Hooks are installed the first time the part that needs them is used, so a part n
 | Debug | `UnlockExploration` | `false` | On gameplay start: open the start gate, unlock the bike and gliding |
 | Debug | `SelfTest` | `false` | Log what each part of the API returns when gameplay starts |
 
+The four `Debug` entries are for testing; in Scarf's menu they appear with **Show advanced settings**.
+
 ## Status
 
 Version 0.1.0, unreleased. `tests/TestDriver` plays the game from the title screen through a save and back to the title

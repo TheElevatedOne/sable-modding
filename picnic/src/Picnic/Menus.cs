@@ -134,13 +134,44 @@ namespace Picnic
 
         public static bool PauseMenuOpen => MainMenuState.IsActive;
 
-        // Closes the pause menu and returns to gameplay.
+        // Closes the pause menu and returns to gameplay, from any page of it.
+        //
+        // The way the back button does it at the top of the menu: the canvas closes its screens first, which take
+        // their lists down, and then tells the state. (The state's own OnCloseRequested alone leaves the screens
+        // open: the next opening fills the clothing lists a second time, the clothing page throws, and the menu
+        // never appears while the world stands still.) Where the canvas refuses, inside a page, it is closed the way
+        // the game does before a fast travel from the map.
         public static bool ClosePauseMenu()
         {
             var menu = Game.CurrentState?.TryCast<MainMenuState>();
             if (menu == null) return false;
-            menu.OnCloseRequested();
+            if (closing != null && closing.Pointer == menu.Pointer) return true;
+            var canvas = menu.menuCanvas;
+            if (canvas != null && canvas.IsOpened)
+            {
+                canvas.Close();
+                if (!canvas.IsOpened) { closing = menu; closingForced = false; return true; }     // it calls the state itself
+            }
+            if (canvas != null) canvas.ForceClose();
+            closing = menu; closingForced = true; closingSince = UnityEngine.Time.frameCount;
             return true;
+        }
+
+        private static MainMenuState closing;
+        private static bool closingForced;
+        private static int closingSince;
+
+        // Called every frame by PicnicDriver: lets a forced close finish before the state is told.
+        internal static void Tick()
+        {
+            if (closing == null) return;
+            var menu = Game.CurrentState?.TryCast<MainMenuState>();
+            if (menu == null || menu.Pointer != closing.Pointer) { closing = null; return; }
+            if (!closingForced || UnityEngine.Time.frameCount <= closingSince) return;
+            var canvas = menu.menuCanvas;
+            if (canvas != null && canvas.IsAnimating && UnityEngine.Time.frameCount - closingSince < 120) return;
+            closing = null;
+            menu.OnCloseRequested();
         }
 
         // Pause menu: quits to the title screen without saving.
