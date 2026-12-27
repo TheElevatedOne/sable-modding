@@ -4,6 +4,11 @@
 
 First version.
 
+- One switch for Glider as a whole, on its page and in the config (`General` / `Enabled`): off puts the game back
+  the way it runs without Glider while you play, to feel the difference.
+- The page shows the switch, the preset, the comparison and one switch per fix. Status lines, tuning values and tools
+  appear with Scarf's "Show advanced settings".
+
 - Animations, cloth, particle effects, trembling and turning scenery, player triggers, sound range checks, visibility
   checks of people and the search for a menu entry under the mouse rest while nobody can see or hear the difference.
 - What is smaller than three pixels on the screen isn't drawn, and kinds of rocks and plants that can't be in view cost no

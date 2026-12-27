@@ -63,6 +63,23 @@ namespace GliderProbe
                 (1f, () => Check("a changed setting makes the preset Custom", Presets.Current == Presets.Custom, Presets.Current)),
                 (2f, () => Presets.Apply("Default")));
 
+            // The switch for Glider as a whole: off while playing, the preset stays what it was, and on again.
+            Once("tools: Glider off and on", 12f,
+                (0f, () => Set("General", "Enabled", false)),
+                (4f, () =>
+                {
+                    Check("Glider off: every fix that can be undone is off", GliderPlugin.All.Where(o => o.CanSwitchOff).All(o => !o.Running),
+                        string.Join(", ", GliderPlugin.All.Where(o => o.CanSwitchOff && o.Running).Select(o => o.Name)));
+                    Check("Glider off: the fixes keep their settings", Presets.Current == "Default", Presets.Current);
+                    Check("Glider off: no fix failed", GliderPlugin.All.All(o => o.Error == null), string.Join(", ", GliderPlugin.All.Where(o => o.Error != null).Select(o => o.Name)));
+                    Picture("glider-off");
+                }),
+                (5f, () => Set("Streaming", "FastPathLoading", false)),
+                (6f, () => Set("Streaming", "FastPathLoading", true)),
+                (7f, () => Check("Glider off: a fix switched on by itself stays off", GliderPlugin.All.Where(o => o.CanSwitchOff).All(o => !o.Running))),
+                (8f, () => Set("General", "Enabled", true)),
+                (11f, () => Fixes("Glider on again")));
+
             Once("tools: compare", 40f,
                 (0f, () => { Set("Tools", "BenchmarkSeconds", 10f); Measure.Start(true); Check("measuring", Measure.Busy); }),
                 (18f, () => Check("Glider is off for the second half", GliderPlugin.All.Where(o => o.CanSwitchOff).All(o => !o.Running),

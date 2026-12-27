@@ -127,7 +127,7 @@ namespace Glider.Tools
         private static void Restore()
         {
             if (switched == null) return;
-            foreach (var o in switched) if (o.Enabled.Value) o.Switch(true);
+            foreach (var o in switched) if (o.Wanted) o.Switch(true);
             switched = null;
         }
 

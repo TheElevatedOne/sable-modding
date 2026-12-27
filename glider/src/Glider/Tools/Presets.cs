@@ -59,8 +59,8 @@ namespace Glider.Tools
         private static object Wanted(Preset p, BepInEx.Configuration.ConfigEntryBase e) =>
             p.Values.TryGetValue(e.Definition.Section + "." + e.Definition.Key, out var v) ? v : e.DefaultValue;
 
-        // Everything but the tools' own settings (keys, overlay).
+        // Everything but the tools' own settings (keys, overlay) and the switch for Glider as a whole.
         private static IEnumerable<BepInEx.Configuration.ConfigEntryBase> Settings() =>
-            GliderPlugin.Instance.Config.Where(kv => kv.Key.Section != Measure.Section).Select(kv => kv.Value);
+            GliderPlugin.Instance.Config.Where(kv => kv.Key.Section != Measure.Section && kv.Key.Section != Optimizations.MasterSection).Select(kv => kv.Value);
     }
 }

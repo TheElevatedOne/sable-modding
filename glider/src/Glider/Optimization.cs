@@ -21,6 +21,9 @@ namespace Glider
 
         public ConfigEntry<bool> Enabled { get; private set; }
 
+        // Its own switch is on and so is Glider as a whole.
+        public bool Wanted => Enabled.Value && Optimizations.On;
+
         // Its hooks are in place (they stay for the rest of the session).
         public bool Applied { get; private set; }
 
@@ -37,7 +40,7 @@ namespace Glider
             this.plugin = plugin;
             Enabled = plugin.Config.Bind(Category, Name, EnabledByDefault, Description + (CanSwitchOff ? "" : " (Switching it off needs a restart.)"));
             BindSettings(plugin.Config);
-            Enabled.SettingChanged += (_, __) => Switch(Enabled.Value);
+            Enabled.SettingChanged += (_, __) => Switch(Wanted);
         }
 
         // Extra config entries of this optimization.

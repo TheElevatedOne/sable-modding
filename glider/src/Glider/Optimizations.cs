@@ -42,10 +42,22 @@ namespace Glider
         internal static Optimization Find(string name) =>
             all.Find(o => string.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase) || string.Equals(o.GetType().Name, name, StringComparison.OrdinalIgnoreCase));
 
+        // Glider as a whole. Off switches every fix off (those that can be undone while playing); each keeps its own setting.
+        internal const string MasterSection = "General";
+        internal static BepInEx.Configuration.ConfigEntry<bool> Master { get; private set; }
+        internal static bool On => Master == null || Master.Value;
+
         internal static void LoadAll(GliderPlugin plugin)
         {
+            Master = plugin.Config.Bind(MasterSection, "Enabled", true,
+                "Glider as a whole. Off puts the game back the way it runs without Glider, while playing; every fix keeps its own setting.");
             foreach (var o in all) o.Bind(plugin);
-            foreach (var o in all) o.Switch(o.Enabled.Value);
+            foreach (var o in all) o.Switch(o.Wanted);
+            Master.SettingChanged += (_, __) =>
+            {
+                foreach (var o in all) o.Switch(o.Wanted);
+                plugin.Log.LogInfo(On ? "Glider on" : $"Glider off ({RunningCount} fixes can't be undone while playing and stay)");
+            };
         }
     }
 }

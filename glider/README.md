@@ -67,8 +67,13 @@ Every fix is one switch in `BepInEx/config/com.elevated.glider.cfg`, or on the *
 
 On Scarf's page, or in the config:
 
+- **Glider** (`General` / `Enabled`, on) switches Glider as a whole, while you play: off puts the game back the way
+  it runs without Glider, so you can feel the difference, and every fix keeps its own setting. `SleepIdlePlayerTriggers`
+  is the one fix that stays until the game is restarted.
 - **Preset** sets everything at once: *Default*; *Slow PC*, which also halves the shadow map for weak graphics
   cards, leaves out details below 4 pixels and lets far things rest sooner.
+- The rest is shown once **Show advanced settings** is on, on Scarf's own page: the numbers behind the fixes, the
+  experimental fixes, and the tools below.
 - **Measure the frame rate** plays on for `BenchmarkSeconds` (30) and shows average, 1 % low and the slowest frames;
   **Compare with Glider off** does it twice. Both also have a key (`BenchmarkKey`, `CompareKey`).
 - **Overlay** (`ShowOverlay`, `OverlayKey`): frame rate, frame time and Glider's own cost in a corner.
