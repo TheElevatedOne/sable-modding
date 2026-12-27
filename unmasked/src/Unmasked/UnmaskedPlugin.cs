@@ -125,9 +125,12 @@ namespace Unmasked
                 .Button("World", "Unlock all maps", "Every region's map, as if bought from its cartographer.", () => Cheat(() => Cheats.UnlockAllMaps()))
                 .Button("World", "Reveal all map icons", "Marks every location on the map.", () => Cheat(() => Cheats.UnlockAllMapIcons()));
 
+            page.Toggle("Camera", "Hide the HUD", "Hides the game's interface while playing. Menus stay visible.", () => HideHud, v => HideHud = v)
+                .Toggle("Camera", "Photo camera without limits", "In the game's photo mode, lets the camera fly any distance and through walls.", () => PhotoMode.Unlimited, v => PhotoMode.Unlimited = v);
+
+            // For looking into things: only shown with Scarf's "Show advanced settings".
+            page.AdvancedSection("Debug", "Overlay");
             page.Toggle("Debug", "Game's FPS counter", "The frame counter the developers left in.", () => DevTools.FpsCounter, v => DevTools.FpsCounter = v)
-                .Toggle("Debug", "Hide the HUD", "Hides the game's interface while playing. Menus stay visible.", () => HideHud, v => HideHud = v)
-                .Toggle("Debug", "Photo camera without limits", "In the game's photo mode, lets the camera fly any distance and through walls.", () => PhotoMode.Unlimited, v => PhotoMode.Unlimited = v)
                 .Toggle("Debug", "Autosave", "Off stops the game from saving by itself.", () => Cheats.AutoSaveEnabled, v => Cheats.AutoSaveEnabled = v)
                 .Button("Debug", "Save now", "Writes the save to disk.", () => Cheats.SaveToDisk())
                 .Info("Debug", "Position", "Where Sable is.", () => Player.Exists ? Overlay.Format(Player.Position) : "-")

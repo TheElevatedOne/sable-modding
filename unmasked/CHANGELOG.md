@@ -9,6 +9,7 @@
 - Fishing: easy fishing, choose the next catch, land the fish.
 - Quests: skip the current stage of a quest or finish it. A skipped stage does what its conversation does: gives its items, takes the ones handed in, pays its reward, opens its doors.
 - Items: give all, unlock clothing and bike parts, give one item picked by category.
+- Camera: hide the HUD, photo camera without limits. The debug tools and the overlay switch are advanced settings.
 - World: time of day, day length, freeze the day, game speed, open the start gate, unlock all region maps, reveal the map icons.
 - Debug: overlay, the game's FPS counter, hide the HUD, photo camera without limits, autosave switch, save now.
 - Achievements: off switch, and off automatically once a cheat was used.

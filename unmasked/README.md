@@ -17,8 +17,11 @@ looking around, testing mods and getting out of a stuck spot. Needs [Picnic](../
 | Items | Give one item by category and name, give all items, unlock all clothing, unlock all bike parts |
 | Quests | Skip the current stage of a quest or finish it. The stage's conversation is played out: its items are given, the ones you hand in are taken, its reward is paid, its doors open. Money is never charged |
 | World | Time of day, day length, freeze the time, game speed, open the start gate, unlock all maps, reveal all map icons |
-| Debug | The developers' FPS counter, hide the HUD, photo camera without limits, autosave on / off, save now |
-| Overlay | Position, speed, state, time of day and frame rate while playing |
+| Camera | Hide the HUD, photo camera without limits |
+| Debug (advanced) | The developers' FPS counter, autosave on / off, save now, position |
+| Overlay (advanced) | Position, speed, state, time of day and frame rate while playing |
+
+The two advanced sections appear once **Show advanced settings** is on, on Scarf's own page in Mods.
 
 ## Achievements
 

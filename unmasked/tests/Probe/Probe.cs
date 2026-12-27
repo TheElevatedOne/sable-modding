@@ -7,6 +7,7 @@ using BepInEx.Unity.IL2CPP;
 using Picnic;
 using ScarfProbe;
 using UIComponents.Layout.Components;
+using UIComponents.Layout.Components.Lists;
 using UIComponents.Screens;
 using UnityEngine;
 
@@ -72,6 +73,9 @@ namespace UnmaskedProbe
             Press("back", 1f);
         }
 
+        private static BepInEx.Configuration.ConfigEntry<bool> ShowAdvanced =>
+            (BepInEx.Configuration.ConfigEntry<bool>)((BasePlugin)IL2CPPChainloader.Instance.Plugins[Scarf.ScarfPlugin.Guid].Instance).Config["Menus", "ShowAdvanced"];
+
         private static BepInEx.Configuration.ConfigEntryBase Setting(string section, string key) =>
             ((BasePlugin)IL2CPPChainloader.Instance.Plugins[Unmasked.UnmaskedPlugin.Guid].Instance).Config[section, key];
 
@@ -135,8 +139,96 @@ namespace UnmaskedProbe
             Do("playing again", 1f, () => Game.InGameplay);
         }
 
+        // --mode travelmenu: only the travel from the open menu, with the calls of the game's menu written down.
+        private static Probe tracer;
+        private static void Trace(System.Reflection.MethodBase __originalMethod, object __instance) =>
+            tracer?.Log($"  trace f{Time.frameCount} {__originalMethod.DeclaringType.Name}.{__originalMethod.Name} {(__instance as UnityEngine.Object)?.name} state {Game.CurrentStateName}");
+
+        private static string Count(UiList l) => l == null ? "-" : $"{l.children?.Count}/{l.transform.childCount}";
+        private static void TraceClothing(System.Reflection.MethodBase __originalMethod, ClothingScreen __instance)
+        {
+            var s = __instance;
+            string items = "-";
+            try { if (s.unlockedItems != null) { items = ""; foreach (var kv in s.unlockedItems) items += $"{kv.Key}={kv.Value?.Count} "; } } catch (Exception e) { items = e.Message; }
+            tracer?.Log($"  trace f{Time.frameCount} ClothingScreen.{__originalMethod.Name} opened={s.isOpened} lists mask {Count(s.maskList)} body {Count(s.bodyList)} legs {Count(s.legsList)} items {items}");
+        }
+        private static void TraceList(System.Reflection.MethodBase __originalMethod, UiList __instance)
+        {
+            bool ours = false;
+            for (var at = __instance.transform; at != null && !ours; at = at.parent) ours = at.GetComponent<ClothingScreen>() != null;
+            if (!ours) return;
+            tracer?.Log($"  trace f{Time.frameCount} UiList.{__originalMethod.Name} {__instance.name} {Count(__instance)} keep={__instance.shouldNotTearDownList}");
+        }
+
+        private void TraceMenu()
+        {
+            tracer = this;
+            var h = new HarmonyLib.Harmony("unmasked.probe.trace");
+            var prefix = new HarmonyLib.HarmonyMethod(typeof(Probe).GetMethod(nameof(Trace), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static));
+            void On(Type type, params string[] names)
+            {
+                foreach (var m in type.GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly))
+                    if (names.Contains(m.Name))
+                        try { h.Patch(m, prefix: prefix); } catch (Exception e) { Log($"  no trace of {type.Name}.{m.Name}: {e.Message}"); }
+            }
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+            var plain = prefix;
+            prefix = new HarmonyLib.HarmonyMethod(typeof(Probe).GetMethod(nameof(TraceClothing), flags));
+            On(typeof(ClothingScreen), "OnOpen", "OnClose", "SetInitialListSizes", "OnScreenEnter", "OnScreenExit", "LoadAllImagesForList", "AddNewEntryToList");
+            prefix = new HarmonyLib.HarmonyMethod(typeof(Probe).GetMethod(nameof(TraceList), flags));
+            On(typeof(UiList), "OnOpen", "OnClose", "ClearListState", "RemoveFromList", "RemoveLastFromList", "AddDumbObjectToList");
+            prefix = plain;
+            On(typeof(UiCanvas), "AnimateIn", "AnimateOut", "Close", "ForceClose", "OnOpen", "CloseRequested", "Hide");
+            On(typeof(UiComponent), "OnClose");
+            On(typeof(Core.GameManagerStates.MainMenuState), "OnEnter", "OnExit", "OnCloseRequested");
+            On(typeof(FastTravelState), "OnEnter", "OnExit");
+            On(typeof(UiScreen), "OnClose");
+            On(typeof(UIComponents.UiController), "OnScreenClosed", "OnScreenOpened", "CloseAllScreens");
+        }
+
+        private void TravelFromMenu(Func<Vector3> where, string shot, Func<int> errors, Func<string> first)
+        {
+            Vector3 to = Vector3.zero;
+            OpenMods();
+            Do("travel from the menu", 1f, () => { to = where(); Check("travel from the open menu accepted", Cheats.Travel(to)); });
+            Do("arrive", 3f, () => Game.InGameplay && !Cheats.TravelPending && Player.Exists && (Player.Position - to).magnitude < 60f);
+            Do("open pause menu", 3f, () => Check("pause menu after the travel", Menus.OpenPauseMenu()));
+            Shot(shot);
+            Do("check the menu", 0, () => Check("the pause menu opens after a travel from the menu", errors() == 0 && Menus.PauseMenuOpen, errors() + " errors " + first()));
+            CloseMenu();
+        }
+
+        private int uiErrors; private string uiError = "";
+        private void ListenForUiErrors() => Do("listen to the game's log", 0, () => Application.add_logMessageReceived(
+            Il2CppInterop.Runtime.DelegateSupport.ConvertDelegate<Application.LogCallback>(new Action<string, string, LogType>((text, stack, kind) =>
+            {
+                if (kind != LogType.Exception || stack == null || !stack.Contains("UIComponents.")) return;
+                if (uiErrors++ == 0) uiError = text + " @ " + stack.Split('\n').FirstOrDefault(l => l.Contains("UIComponents."))?.Trim();
+            }))));
+
         protected override void Plan(string mode)
         {
+            if (mode == "travelmenu")
+            {
+                Vector3 here = Vector3.zero;
+                Do("trace", 0, () => { TraceMenu(); here = Player.Position; });
+                ListenForUiErrors();
+                // For comparison: closed the usual way and opened again.
+                OpenMods();
+                CloseMenu();
+                Do("open pause menu", 3f, () => Check("pause menu a second time", Menus.OpenPauseMenu()));
+                Do("check the menu", 0, () => Check("the pause menu opens a second time", uiErrors == 0 && Menus.PauseMenuOpen, uiErrors + " errors " + uiError));
+                CloseMenu();
+                Do("mark", 0, () => Log("  trace ---- closed with the back button"));
+                Do("open pause menu", 3f, () => Check("pause menu", Menus.OpenPauseMenu()));
+                for (int i = 0; i < 4; i++) Do("back", 1.2f, () => { if (Menus.PauseMenuOpen) Menus.Back(); });
+                Do("playing again", 1f, () => Game.InGameplay);
+                Do("open pause menu", 3f, () => Check("pause menu a third time", Menus.OpenPauseMenu()));
+                CloseMenu();
+                Do("mark", 0, () => Log("  trace ---- now the travel"));
+                TravelFromMenu(() => here + new Vector3(30f, 2f, 0f), "menu-after-travel", () => uiErrors, () => uiError);
+                return;
+            }
             int moneyBefore = 0;
             Do("before", 0, () =>
             {
@@ -149,7 +241,13 @@ namespace UnmaskedProbe
             OpenMods();
             Shot("page");
             Section("Player", () => { Goto("No clip"); Press("right"); Goto("Cuts"); Press("right"); Press("right"); });
-            foreach (var name in new[] { "Travel", "Bike", "Looks", "Fishing", "Quests", "Items", "World", "Debug" }) Section(name);
+            foreach (var name in new[] { "Travel", "Bike", "Looks", "Fishing", "Quests", "Items", "World", "Camera" }) Section(name);
+            // The debug tools are advanced: only there with Scarf's switch on.
+            Do("sections", 0, () => Check("Debug and Overlay are hidden", !Scarf.ScarfPlugin.DebugState().Contains("Debug") && !Scarf.ScarfPlugin.DebugState().Contains("|Overlay"), Scarf.ScarfPlugin.DebugState()));
+            Do("show advanced", 1f, () => { ShowAdvanced.Value = true; });
+            Do("sections", 0, () => Check("Debug and Overlay appear with advanced settings shown", Scarf.ScarfPlugin.DebugState().Contains("|Debug|") && Scarf.ScarfPlugin.DebugState().Contains("|Overlay"), Scarf.ScarfPlugin.DebugState()));
+            Section("Debug");
+            Do("hide advanced", 1f, () => { ShowAdvanced.Value = false; });
             Do("after menu", 0, () =>
             {
                 Check("no clip switched on from the menu", Cheats.NoClip);
@@ -411,6 +509,11 @@ namespace UnmaskedProbe
             Section("Player", () => { Goto("Cuts"); Press("right"); });
             Do("second opening", 0, () => Check("the page works after the menu was closed and opened again", Inventory.Money == moneyThen + 100, $"{moneyThen} -> {Inventory.Money}"));
             CloseMenu();
+            // A travel started from the open menu, then the menu again (2026-12-27: the clothing page threw while opening,
+            // the menu never appeared and the world stood still).
+            ListenForUiErrors();
+            TravelFromMenu(() => target, "menu-after-travel-0", () => uiErrors, () => uiError);
+            TravelFromMenu(() => home, "menu-after-travel-1", () => uiErrors, () => uiError);
             Do("log errors", 0, () =>
             {
                 int errors = 0;
