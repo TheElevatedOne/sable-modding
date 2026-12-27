@@ -9,5 +9,7 @@
 - Search over the settings of all mods.
 - Text and colour rows, and `Config.Bind` for colours, vectors, quaternions and rects.
 - Rows play the game's own menu sounds and work with the mouse.
+- Advanced settings (tuning values, status, debug tools) are hidden until "Show advanced settings" on Scarf's page is
+  switched on. Mods mark them with `Advanced`, `AdvancedSection` or the `IsAdvanced` tag.
 - Lists wrap around in all of the game's menus: Up at the top goes to the bottom, Down at the bottom to the top
   (`Menus.WrapAround`, on by default).

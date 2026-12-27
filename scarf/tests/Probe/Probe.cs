@@ -47,6 +47,10 @@ namespace ScarfProbe
             Paint = Config.Bind("Other", "Paint", new UnityEngine.Color(1f, 0.5f, 0f, 1f), "A colour.");
             Pair = Config.Bind("Other", "Pair", new UnityEngine.Vector2(1f, 2f), "Something Scarf has no row for: edited as it is written in the config file.");
             Hotkey = Config.Bind("Other", "Hotkey", UnityEngine.KeyCode.F7, "A key.");
+            // Advanced by tag (no reference to Scarf needed), never shown, and a section marked through the API.
+            Config.Bind("Tuning", "Depth", 3, new BepInEx.Configuration.ConfigDescription("An advanced number.", null, new ConfigurationManagerAttributes { IsAdvanced = true }));
+            Config.Bind("Other", "Secret", 1, new BepInEx.Configuration.ConfigDescription("Never shown.", null, new ConfigurationManagerAttributes { Browsable = false }));
+            Scarf.ModSettings.For(this).Info("Workshop", "State", "A status line for the curious.", () => "fine").AdvancedSection("Workshop");
             try { System.IO.File.Delete(Config.ConfigFilePath); } catch { }
             Scarf.ModSettings.For(this)
                 .Button("Actions", "Press me", "Counts presses.", () => Presses++)
@@ -258,6 +262,9 @@ namespace ScarfProbe
             var m = System.Text.RegularExpressions.Regex.Match(Scarf.ScarfPlugin.DebugState(), @"shown=True page=[^\]]*? rows=(.*?) views=");
             return m.Success ? m.Groups[1].Value.Split('|') : new string[0];
         }
+
+        private static BepInEx.Configuration.ConfigEntry<bool> Advanced =>
+            (BepInEx.Configuration.ConfigEntry<bool>)((BasePlugin)IL2CPPChainloader.Instance.Plugins[Scarf.ScarfPlugin.Guid].Instance).Config["Menus", "ShowAdvanced"];
 
         private static BepInEx.Configuration.ConfigEntry<bool> WrapAround =>
             (BepInEx.Configuration.ConfigEntry<bool>)System.Linq.Enumerable.First(((BasePlugin)IL2CPPChainloader.Instance.Plugins[Scarf.ScarfPlugin.Guid].Instance).Config, e => e.Key.Key == "WrapAround").Value;
@@ -600,6 +607,16 @@ namespace ScarfProbe
             Press("select", 1.5f);
             Do("sections", 0, () => Check("a long page shows its sections", Scarf.ScarfPlugin.DebugState().Contains("rows=Actions|Switches|Numbers|Other|Reset "), Scarf.ScarfPlugin.DebugState()));
             Shot("page-sections");
+            // Advanced settings: hidden until the switch on Scarf's page is on.
+            Do("show advanced", 1f, () => { Advanced.Value = true; });
+            Do("advanced", 0, () =>
+            {
+                string state = Scarf.ScarfPlugin.DebugState();
+                Check("advanced settings appear with the switch on", state.Contains("rows=Workshop|Actions|Switches|Numbers|Other|Tuning|Reset "), state);
+            });
+            Shot("page-sections-advanced");
+            Do("hide advanced", 1f, () => { Advanced.Value = false; });
+            Do("plain", 0, () => Check("and are gone with it off", Scarf.ScarfPlugin.DebugState().Contains("rows=Actions|Switches|Numbers|Other|Reset "), Scarf.ScarfPlugin.DebugState()));
 
             Goto("Actions"); Press("select", 1.5f);
             Goto("Press me"); Press("select"); Press("select");
@@ -718,5 +735,11 @@ namespace ScarfProbe
                 Check("no errors in the BepInEx log", errors == 0, errors + " error lines");
             });
         }
+    }
+
+    internal sealed class ConfigurationManagerAttributes
+    {
+        public bool? IsAdvanced;
+        public bool? Browsable;
     }
 }

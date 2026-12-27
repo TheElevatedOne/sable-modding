@@ -62,6 +62,8 @@ namespace Scarf
         internal readonly Dictionary<ConfigEntryBase, string> Names = new Dictionary<ConfigEntryBase, string>();
         internal readonly Dictionary<ConfigEntryBase, (float min, float max, float step)> Ranges = new Dictionary<ConfigEntryBase, (float, float, float)>();
         internal readonly HashSet<ConfigEntryBase> RestartEntries = new HashSet<ConfigEntryBase>();
+        internal readonly HashSet<ConfigEntryBase> AdvancedEntries = new HashSet<ConfigEntryBase>();
+        internal readonly HashSet<string> AdvancedSections = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         internal int Version;
 
         // ---- config entries
@@ -70,6 +72,13 @@ namespace Scarf
         public ModPage Name(ConfigEntryBase entry, string label) { Names[entry] = label; Version++; return this; }
         // Shows a numeric entry as a slider from min to max. step 0 = whole numbers for integers, 1/100 of the range otherwise.
         public ModPage Range(ConfigEntryBase entry, float min, float max, float step = 0f) { Ranges[entry] = (min, max, step); Version++; return this; }
+
+        // Advanced: for tuning and debugging. Only shown while Scarf's "Show advanced settings" is on. A config entry can
+        // say the same without Scarf: give its description a tag object with a bool field IsAdvanced = true (the
+        // ConfigurationManagerAttributes class many BepInEx mods carry); Browsable = false keeps it out for good.
+        public ModPage Advanced(params ConfigEntryBase[] entries) { foreach (var e in entries) AdvancedEntries.Add(e); Version++; return this; }
+        // A whole section of the page, rows and config entries alike.
+        public ModPage AdvancedSection(params string[] sections) { foreach (var s in sections) AdvancedSections.Add(s); Version++; return this; }
 
         // Notes that a change only counts after the game was restarted.
         public ModPage NeedsRestart(ConfigEntryBase entry) { RestartEntries.Add(entry); Version++; return this; }

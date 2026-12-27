@@ -33,16 +33,33 @@ namespace Scarf
         // The page's rows, section by section: a mod's own rows first, then its config entries.
         internal static List<Group> Sections(ModPage page)
         {
-            var rows = new List<Row>(page.Custom);
+            bool advanced = ScarfPlugin.ShowAdvanced.Value;
+            var rows = page.Custom.Where(r => advanced || !page.AdvancedSections.Contains(r.Section ?? "")).ToList();
             if (page.Config != null)
                 foreach (var def in page.Config.Keys.ToList())
                 {
                     var entry = page.Config[def];
-                    if (entry == null || page.HiddenEntries.Contains(entry)) continue;
+                    if (entry == null || page.HiddenEntries.Contains(entry) || Tag(entry, "Browsable") == false) continue;
+                    if (!advanced && (page.AdvancedSections.Contains(def.Section) || page.AdvancedEntries.Contains(entry) || Tag(entry, "IsAdvanced") == true)) continue;
                     try { rows.Add(FromEntry(page, entry)); }
                     catch (Exception e) { ScarfPlugin.Logger.LogWarning($"{page.Title}: can't show {def.Section}.{def.Key}: {e.Message}"); }
                 }
             return rows.GroupBy(r => r.Section ?? "").Select(g => new Group { Name = g.Key, Rows = g.ToList() }).ToList();
+        }
+
+        // A bool field or property of one of the entry's tag objects (the ConfigurationManagerAttributes convention).
+        private static bool? Tag(ConfigEntryBase entry, string name)
+        {
+            var tags = entry.Description?.Tags;
+            if (tags == null) return null;
+            foreach (var tag in tags)
+            {
+                if (tag == null) continue;
+                var type = tag.GetType();
+                object value = type.GetField(name)?.GetValue(tag) ?? type.GetProperty(name)?.GetValue(tag);
+                if (value is bool b) return b;
+            }
+            return null;
         }
 
         private static Row FromEntry(ModPage page, ConfigEntryBase entry)

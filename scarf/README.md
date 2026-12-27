@@ -21,12 +21,16 @@ once. Nothing else is needed; plugins that know nothing about Scarf are listed t
   more <kbd>Down</kbd> at the bottom to its top. From the first settings category, Mods is one press away. A
   direction that is held down stops at the end.
 
-Scarf's own setting is on the **Scarf** page in Mods and in `BepInEx/config/com.elevated.scarf.cfg`, which appears
+- Settings that mods mark as advanced (tuning values, status lines, debug tools) stay out of the way until you switch
+  **Show advanced settings** on, on the **Scarf** page.
+
+Scarf's own settings are on the **Scarf** page in Mods and in `BepInEx/config/com.elevated.scarf.cfg`, which appears
 after the first start:
 
 | Section | Key | Default | What it does |
 |---|---|---|---|
 | Menus | `WrapAround` | `true` | At the top of a list, Up goes to its bottom; at the bottom, Down goes to its top. For all menus of the game. |
+| Menus | `ShowAdvanced` | `false` | Also show the settings mods mark as advanced: tuning values, status and debug tools. |
 
 ## For mod authors
 
@@ -59,7 +63,12 @@ public class MyMod : BasePlugin
 | `Text(section, label, description, get, set)` | A text the player types |
 | `Color(section, label, description, get, set)` | A colour: opens a page with red, green, blue, opacity and the hex value |
 | `Range(entry, min, max, step)`, `Name(entry, label)`, `Hide(entry)`, `NeedsRestart(entry)` | Change how a config entry is shown |
+| `Advanced(entries...)`, `AdvancedSection(sections...)` | Only shown while the player has **Show advanced settings** on |
 | `Refresh()` | Rebuild the page after its rows changed |
+
+A config entry can be marked without a reference to Scarf: give its `ConfigDescription` a tag object with a bool field
+`IsAdvanced = true` (the `ConfigurationManagerAttributes` class of BepInEx mods); `Browsable = false` keeps it out of
+the menu.
 
 `ModSettings.PageOpened` is raised when a page is shown. `page.Hidden = true` keeps a mod out of the menu, and
 `page.OnePage = true` shows a long page in one piece.

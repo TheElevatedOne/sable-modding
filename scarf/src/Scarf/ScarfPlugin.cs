@@ -14,6 +14,7 @@ namespace Scarf
         public const string Version = "0.1.0";
 
         internal static ManualLogSource Logger;
+        internal static BepInEx.Configuration.ConfigEntry<bool> ShowAdvanced;
 
         // What the menus are showing right now (for test tools).
         public static string DebugState() => ModsMenu.DebugState();
@@ -27,6 +28,9 @@ namespace Scarf
             Logger = Log;
             Converters.Add();
             ListWrap.Bind(Config);
+            ShowAdvanced = Config.Bind("Menus", "ShowAdvanced", false, "Also show the settings mods mark as advanced: tuning values, status and debug tools.");
+            ShowAdvanced.SettingChanged += (_, __) => { foreach (var page in ModSettings.Pages.Values) page.Refresh(); };
+            ModSettings.For(this).Name(ShowAdvanced, "Show advanced settings");
             new HarmonyLib.Harmony(Guid).PatchAll(typeof(ScarfPlugin).Assembly);
             AddComponent<ScarfDriver>();
             Log.LogInfo($"{Name} {Version} loaded");
